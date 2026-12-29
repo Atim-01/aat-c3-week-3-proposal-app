@@ -31,6 +31,7 @@ secrets/
 # Keep the chosen package-manager lockfile tracked.
 # ============================================================
 node_modules/
+.npm-cache/
 .pnp.*
 .pnp/
 .yarn/cache/
