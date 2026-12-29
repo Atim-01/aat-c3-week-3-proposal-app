@@ -10,7 +10,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:phase1": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase1.ps1"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

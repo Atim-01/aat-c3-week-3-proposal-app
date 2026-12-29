@@ -26,10 +26,11 @@ export default function HomePage() {
         <div className="foundation-card" role="status">
           <span className="card-icon" aria-hidden="true">01</span>
           <div>
-            <h2>Foundation setup</h2>
-            <p>Application scaffold is ready for the identity and tenancy phase.</p>
+            <h2>Secure team workspaces</h2>
+            <p>Verified accounts, role-based membership, and isolated workspace access are ready.</p>
           </div>
         </div>
+        <div className="home-actions"><Link className="primary-button" href="/register">Create account</Link><Link className="secondary-button" href="/login">Sign in</Link></div>
       </section>
 
       <footer className="page-footer">

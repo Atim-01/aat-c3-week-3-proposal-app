@@ -107,3 +107,21 @@ Keep the root AGENTS.md and README.md, `requirements/` for unchanged Koya inputs
 Ensure .gitignore excludes .env files containing secrets, local credentials, private test artifacts, dependency/build caches and generated sensitive documents. Keep an explicitly safe .env.example with placeholders only. Never commit credentials, JWTs, real client data or tokens; verify the diff/staged files and browser bundle before release. Use HTTPS, private storage and configured auth callback URLs. Require explicit deployment configuration; no fake fallback services.
 
 **Definition of done:** a shareable working HTTPS application link, actual Claude-generated structured proposal sample, salesperson revision and section regeneration, independent version-specific approval, approved PDF export/delivery record, central logs, evidence of all seven required tests and extended production tests, no unresolved P0 security/integrity defects, one-page documentation, model-choice/trade-off reflection, and a 5–8 minute demo walkthrough plan. The final submission must distinguish implemented and verified behavior from mocks, untested integrations or deferred features. Verify the live link in a private browser or from a separate machine before submission; do not claim this check if it was not performed.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
