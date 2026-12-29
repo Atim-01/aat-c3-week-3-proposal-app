@@ -1,0 +1,128 @@
+# ============================================================
+# Secrets and local environment configuration
+# Keep only the safe placeholder template in Git.
+# ============================================================
+.env
+.env.*
+.envrc
+!.env.example
+
+# Private credentials / local provider config
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+credentials.json
+credentials.local.json
+service-account*.json
+serviceAccountKey*.json
+.npmrc
+.npmrc.local
+.netrc
+.auth/
+secrets/
+.secret/
+**/.codex/auth.json
+**/.claude/settings.local.json
+
+# ============================================================
+# Node.js / Next.js / dependency and build outputs
+# Keep the chosen package-manager lockfile tracked.
+# ============================================================
+node_modules/
+.pnp.*
+.pnp/
+.yarn/cache/
+.yarn/unplugged/
+.yarn/install-state.gz
+.yarn/build-state.yml
+.next/
+out/
+dist/
+build/
+.turbo/
+.cache/
+.parcel-cache/
+.eslintcache
+.stylelintcache
+*.tsbuildinfo
+next-env.d.ts
+
+# ============================================================
+# Test output, logs and local runtime artefacts
+# Keep source tests, synthetic fixtures and intentional
+# sanitized evidence in Git.
+# ============================================================
+coverage/
+.nyc_output/
+.playwright/
+playwright-report/
+playwright/.cache/
+playwright/.auth/
+test-results/
+test-artifacts/
+blob-report/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.pid
+*.pid.lock
+.tmp/
+tmp/
+.temp/
+
+# ============================================================
+# Hosted service and local database state
+# Keep supabase/config.toml, migrations, safe seeds and code.
+# ============================================================
+.vercel/
+.supabase/
+supabase/.temp/
+supabase/.branches/
+.inngest/
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.dump
+
+# ============================================================
+# Confidential proposal files and private evidence
+# Use these directories for local-only material; do not ignore
+# the requirements assets or reviewed public/synthetic samples.
+# ============================================================
+private/
+private-uploads/
+private-exports/
+private-evidence/
+local-data/
+local-uploads/
+local-artifacts/
+artifacts/private/
+evidence/private/
+
+# ============================================================
+# Editor, OS and local agent session files
+# ============================================================
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.idea/
+.vscode/settings.local.json
+.codex/log/
+.codex/logs/
+.codex/sessions/
