@@ -1,6 +1,6 @@
 # Implementation progress
 
-Owner: Atim Edubio · Working branch: `main` · Provider in local/test: mock · Updated: 2026-12-29 · Phase 1 complete
+Owner: Atim Edubio · Working branch: `main` · Provider in local/test: mock · Updated: 2026-12-30 · Phase 0–2 complete; Phase 3 locally implemented, with hosted and real-provider gates pending
 
 ## Plan mapped to the specifications
 
@@ -377,4 +377,128 @@ Atim reports the hosted functional smoke suite completed successfully against `p
 | Private supporting-file lifecycle | Passed, owner-reported | Synthetic supporting file upload, authorized access/download, and removal completed through the private lifecycle. Cross-workspace access remained denied. |
 | Hosted catalog validation | Passed, owner-reported | All 11 catalog checks passed as recorded above, including migration history, Phase 1/2 RLS and RPC permissions, bucket restrictions, and Storage policies. The `force_rls=false` lease-table result matches the intended security boundary. |
 
-**Phase 2 status: Complete.** Local integration, Storage runtime, browser, and recovery results are recorded in the earlier continuation sections; hosted migration, catalog, and functional smoke completion are owner-reported above. Phase 2 is closed at this boundary. No further functional changes were made for this completion record. Phase 2.5 and Phase 3 remain unstarted. No hosted changes, commit, push, or deployment were performed by this agent in this turn.
+**Phase 2 status at this checkpoint: Complete.** Local integration, Storage runtime, browser, and recovery results are recorded in the earlier continuation sections; hosted migration, catalog, and functional smoke completion are owner-reported above. Phase 2 is closed at this boundary. No further functional changes were made for this completion record. Phase 2.5 and Phase 3 were unstarted at this checkpoint; the later Phase 3 work is recorded below. No hosted changes, commit, push, or deployment were performed by this agent in this turn.
+
+## Phase 3 — AI proposal generation and editor (2026-12-30)
+
+**Implementation plan:** adapt the committed Phase 2 schema without editing its applied migrations; add durable, tenant-scoped operations/outbox/candidates/document/usage/budget records and guarded RPCs; add the pinned Inngest worker/dispatcher and typed mock/Anthropic adapters; expose a compact candidate workflow in the existing editor; then replay migrations and test on disposable local Supabase before handing the local mock flow to the owner. Approval, PDF release, client delivery, deploy and Phase 4 remain out of scope.
+
+### Baseline decisions and schema differences
+
+- Phase 2 stores intake and commercial values as validated JSON on mutable `proposal_versions`, with a revision counter, a current-version pointer and a separate `draft_edit_leases` row. It has no generation operation, outbox, candidate, structured document, AI usage or budget records. Phase 3 adds these as new tables/columns and leaves Phase 1/2 migrations untouched.
+- Phase 3 persists generated narrative as a separate candidate. Acceptance and manual section saves use the existing proposal/version/lease lock order and revision CAS. Internal worker claims are separate from human edit leases. Events carry only an operation UUID; no prompt, source text, lease token, or credentials are included.
+- The implemented Phase 2 intake does not provide a separate authoritative “confirmed timeline” or approved organization terms record. Consequently timeline output is labeled unconfirmed when no confirmed source exists, investment comes only from existing canonical commercial JSON, and terms remain explicitly non-contractual unless such approved source data is available. AI output cannot set canonical price, currency, timeline confirmation, or terms.
+- Operation/candidate RLS follows existing Phase 2 proposal read visibility; same-organization membership alone is insufficient to read another owner’s private generation data. Database budgets use integer micro-dollars, and mock usage is labeled synthetic.
+
+### Changes
+
+- Added `supabase/migrations/20261230220000_phase3_generation_operations.sql` and `supabase/migrations/20261230221000_phase3_generation_worker.sql`. The first adds the structured proposal document, durable operations, outbox, candidates, usage ledger, exact budget records, restrictive grants/RLS, idempotent request creation and transactional budget reservation. The second adds worker/outbox claims and recovery, state transitions, provider outcome settlement, candidate lifecycle, lease-fenced section save/accept, and budget configuration. No earlier migration file changed.
+- Added typed, server-only schema/context/provider modules with deterministic mock and failure fixtures plus a real Anthropic Messages adapter. No Claude API call was made. Production does not silently fall back to mock; the adapter disables SDK retries, applies a timeout/token bounds, validates stop reason/shape and requires explicit model/key/pricing configuration.
+- Added the Inngest 4.28.1 SDK and 1.60.0 CLI, signed App Router SDK endpoint, database-backed operation worker, outbox dispatch and scheduled reconciliation. Development mode is process-scoped and explicitly local. No Inngest Cloud event was sent.
+- Added generation initiation, candidate read/accept/discard and manual section save endpoints, plus a minimal existing-editor panel for status, mock-mode identification, preview, compare, gaps, accept/discard and single-section regeneration.
+- Added verified local-only launch/build/test PowerShell wrappers, `.env.example` placeholders, README commands and [the Phase 3 setup and validation runbook](phase3-setup-and-validation.md). Existing `.env.local` was not edited. Test credentials were process-scoped and no credential values are recorded in this document.
+
+### Migration and automated evidence
+
+| Check | Result | Evidence / limits |
+| --- | --- | --- |
+| Clean local migration replay | Passed | Disposable project ID `proposal-platform-phase3-replay-20261230`, API `127.0.0.1:57141`; clean replay applied all 11 versions: Phase 1 `20261229100000`, Phase 2 `20261229140000`–`20261229210000`, and Phase 3 `20261230220000`, `20261230221000`. No owner stack reset. |
+| Root owner-local migration history | Not rerun after the final worker-guard correction | The owner stack was preserved and not reset. Earlier history evidence predates the revised 221000 fingerprint; the final eleven-version replay was verified on the named disposable stack. |
+| `npm.cmd run test:phase3:unit` | Passed, 14 tests | Provider/schema, deterministic fault fixtures, commercial formatting and conflict classification, conservative input bound, no-op snapshot, and stale-candidate presentation; mock only. |
+| Clean migration replay + `npm.cmd run test:phase3:integration` | Passed | Disposable local Supabase project `proposal-platform-phase3-replay-20261230`, API `127.0.0.1:57141`; all eleven Phase 1, Phase 2, and Phase 3 migrations replayed from clean state. Synthetic accounts/data only. Covered full and section mock candidates, explicit acceptance, preservation, manual save CAS, duplicate request reuse, outbox retry and worker replay, proposal-aware RLS/direct-write denial, unauthorized initiation, stale lease/fence, reassignment/archive, E23 expiry/reacquire, membership revocation before and after provider start, unknown provider outcome no-retry, empty intake, kill switch, exhausted budget, user concurrency, and simultaneous project/org reservation race (exactly one of two concurrent reservations won). The owner’s root local database was not reset. |
+| `npm.cmd run test:phase1` | Passed | Existing local synthetic auth/tenancy/invitation/role/RLS suite ran against the root local stack after the additive migrations. |
+| `npm.cmd run test:phase2` | Passed | Existing Phase 2 lease, revision, authorization, client and private file lifecycle integration suite ran against the root local stack after the additive migrations. |
+| `npm.cmd run test:phase2:recovery` | Passed | 9 existing deterministic recovery cases. |
+| `npm.cmd run lint` | Passed | ESLint. |
+| `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
+| `npm.cmd run build:phase3:local` | Passed | Next.js 16.5.2 optimized production build, type validation and route generation (including `/api/inngest`); process-level local Supabase and mock values only. |
+| `git diff --check` | Passed | No whitespace errors. Expected LF-to-CRLF notices only. |
+| Hosted Phase 3 migration/apply | Not run | No hosted query or migration occurred. Owner review of new fingerprints and clean replay is required before any separate hosted approval. |
+| Real Claude request | Not run by policy | Mock evidence is not mandatory real-Claude acceptance evidence for T01/T04. Separate owner approval and a capped plan are still required. |
+
+Two issues were found by the isolated replay and corrected before the final clean replay: an undeclared worker `v_project`/`v_budget` row variable, and audit resource UUID values passed to text columns without explicit casts. A subsequent database run exposed an ambiguous `operation_id` output reference in worker finish logic; that was qualified. The integration run then found that the test’s expired-lease timestamps violated the existing lease constraint; the test now shifts acquisition/renewal times consistently. Finally, the concurrent reservation case initially left a fixture concurrency limit at 2; the test now restores limit 1 before its later user-limit assertion. All corrected SQL was replayed cleanly before the final passing integration run.
+
+### Manual owner validation and remaining limits
+
+Use the manual browser sequence in `docs/phase3-setup-and-validation.md` with local synthetic accounts, the verified root local stack, `npm.cmd run dev:phase3:local` and `npm.cmd run inngest:dev`. The exact app/API/APP_URL targets are port 3001/55431. At the time of this checkpoint, port 3001 was already occupied by existing Node processes; this agent did not inspect their process command lines, terminate them, or connect a browser to them. Manual authenticated browser acceptance therefore remains **Not run** until the owner frees the port and starts the isolated launcher.
+
+Actual Inngest HTTP signature validation was not exercised against a production signing key; no signing secret was requested or displayed. Browser HTTP workflow and live event delivery were not exercised in this run. Real Claude remains untested and unapproved. UI refinement is intentionally deferred to the owner’s separate approved prototype. The local mock/database workflow is ready for owner review, but the full Phase 3 gate is not represented as owner-accepted complete until manual browser checks and any required real-Claude evidence are reviewed. No Phase 3 hosted migration, commit, push, deployment, external email, Claude call, approval/PDF/delivery feature, or Phase 4 work was performed.
+
+**Recommended commit message:** `feat: add durable mock proposal generation and candidate editor`
+
+### Phase 3 finalization record (2026-12-30)
+
+This record supersedes earlier Phase 3 checkpoint text where it says the owner's browser workflow was not run. Seven Phase 3 browser tests below are owner-reported actual results. No additional browser scenarios are claimed. Small finalization corrections were made after those tests; only the targeted retest at the end remains requested.
+
+#### Owner-reported manual browser evidence
+
+Environment: app `http://127.0.0.1:3001`, local Supabase API `http://127.0.0.1:55431`, Inngest dashboard `http://127.0.0.1:8288`, provider `mock`. Synthetic workspace `Acme Sales — Phase 2 Test`, client `Horizon Retail Ltd`, proposal `Inventory and Sales Reporting Automation`.
+
+| Test | Result | Actual evidence |
+| --- | --- | --- |
+| 1. Full proposal generation | Passed, owner-reported | Inngest ran the worker; ten stable sections appeared in a separate pending candidate; saved content was unchanged before acceptance; sources, gaps and warnings displayed. Candidate based on revision 14; operation ref `3fc85944`, candidate ref `515da668`; UI identified synthetic mock output. |
+| 2. Full candidate acceptance | Passed, owner-reported | Owner accepted candidate; revision advanced 14 to 15; generated content persisted after refresh. |
+| 3. Section regeneration | Passed, owner-reported | Executive summary regenerated, reviewed and accepted; observed comparison preserved other content. Intermediate revision increases happened during raw-interface interaction; exact cause was not independently established. |
+| 4. Manual section editing | Passed, owner-reported | Manual generated-content edit saved and survived page refresh. |
+| 5. Stale candidate protection | Passed, owner-reported | After a newer human edit, earlier executive-summary candidate could not be accepted; newer text remained. |
+| 6. Lease takeover | Passed, owner-reported | Tab B explicitly took over; Tab A lost write and candidate-acceptance access; Tab B could accept the valid candidate. |
+| 7. Unauthorized same-workspace access | Passed, owner-reported | Daniel Test (Sales Rep) could not see the restricted proposal in the active list; his separately assigned archived proposal remained visible; direct URL returned 404 and exposed no restricted content. |
+
+These owner results do not independently evidence cross-tenant SQL/RLS bypass, lease expiry, membership revocation, concurrent budget reservation, provider timeout recovery, or Inngest signature validation; those are separate automated or not-run items below.
+
+#### Corrections made during finalization
+
+- Removed a stale server-rendered revision from the page heading; live editor revision remains the displayed revision source.
+- After acquiring/taking over a lease, the editor now verifies current authorization, assignment, version, owner epoch and latest committed revision before making inputs editable. Clean stale tabs load latest values first; differing retained dirty content remains blocked for manual recovery/compare.
+- Autosave compares normalized intake and commercial data against the last verified committed snapshot. Reverting to saved content does not issue a write. `save_proposal_section` performs membership, assignment, version, revision, and lease checks before its no-op return, so an unchanged/empty missing section creates no revision, contributor record or save audit.
+- Candidate presentation marks pending candidates stale when `base_revision !== live revision`, gives the reason, removes acceptance, and leaves explicit discard available. Accepted/discarded candidates have no actions.
+- Investment content now renders readable exact minor-unit fixed/range/TBD values. It never renders the internal commercial JSON. Zero configured tax remains explicitly unconfirmed; an excluding-tax note produces a tax gap without a false numerical conflict. Real mismatch warnings remain.
+- The Claude input preflight now bounds UTF-8 bytes across system and user content plus framing headroom, before any provider call; SDK retries remain disabled. This avoids using a rough character/3 token estimate for the input ceiling.
+
+#### Migration fingerprints and review
+
+The nine committed Phase 1/2 migration files remain unchanged relative to commit `7f5ba7c77ee6ca43bdbab275e098728f4546f19c`. Review fingerprints:
+
+| Version | File | SHA-256 |
+| --- | --- | --- |
+| 20261229100000 | `20261229100000_phase1_identity_tenancy.sql` | `48e9fcc2143dc9dd4d647b4c4153ebbbd7d7edc90d57516eeb7609118133bc2a` |
+| 20261229140000 | `20261229140000_phase2_core_drafts.sql` | `e49bb197fc6f816f499af1891f602c82f4e9477be17c5eced393099af3e48f09` |
+| 20261229150000 | `20261229150000_phase2_file_lifecycle.sql` | `4bafdda57426a6c524058b27c831a4c0a2dfc67337671cbc530d518b7e64c46b` |
+| 20261229160000 | `20261229160000_phase2_lock_safe_files.sql` | `aa9b5e8428a6c83726191a8b4231215027e96faa0ee85765df7e76a2a3771c1b` |
+| 20261229170000 | `20261229170000_phase2_storage_fence_guards.sql` | `8f36744e30323caf7efb96b5a238c2ffa9e3352f552da4f468fea1a6febb0468` |
+| 20261229180000 | `20261229180000_phase2_payload_validation.sql` | `db95f504fdad7099bdaf78150f2b9abe009794e0276189a15ba7bbad5fe4af36` |
+| 20261229190000 | `20261229190000_phase2_client_management.sql` | `0c3232256d561f1226c7ae2c707741517e3da51c4527e2aaacc7f072f5116bfb` |
+| 20261229200000 | `20261229200000_phase2_salesperson_client_scope.sql` | `9c1faf84c3c9420f09c9edbd25d462a0b4184e2c8e6ee8bde1bd83263db1f8c0` |
+| 20261229210000 | `20261229210000_phase2_install_storage_policies.sql` | `f68c4596776271edf2a6681020ee97ed20bb96457686daaef644516288d03428` |
+| 20261230220000 | `20261230220000_phase3_generation_operations.sql` | `9770863675a5bc7c7db3524317a7396897257e2100869b8c7670cd509ca15eb5` |
+| 20261230221000 | `20261230221000_phase3_generation_worker.sql` | `bd9b955049a41bbcbc66e52a16dad3699c106995d68db9af226dc9da8af71339` |
+
+Static review: Phase 3 is additive; it adds the version document column and nullable audit links, creates budget/operation/outbox/candidate/usage tables, and creates indexes, tenant-scoped composite FKs, RLS and guarded RPCs. It does not drop or rewrite existing proposal, client, file or audit business data. A budget configuration row is seeded per existing org. The database relies on the already-present `pgcrypto` extension (`extensions.digest`); it adds no extension. The existing lock sequence remains org/membership → proposal → version → human lease (where the user mutation needs it) → operation → budget. Human leases and worker claim IDs/expiry remain separate. All public Phase 3 RPCs have empty `search_path` in their definitions; internal worker/project settings RPCs are intended for service role, while request/edit/accept/discard/org-budget controls are granted to authenticated and perform authorization checks. Table RLS is enabled; no `FORCE RLS` change is added.
+
+A guarded hosted script is prepared at `scripts/apply-phase3-hosted.ps1`. It verifies the exact project ref, all eleven hashes, nine applied baseline versions, exactly `20261230220000` and `20261230221000` pending, a fresh dry run, actual native exit codes, and a final history/dry-run after an owner-authorized apply. It handles CLI tables with backticks and blank remote cells and the pinned CLI's local JSON history. The exact parser test is `npm.cmd run test:phase3:hosted-parser`. No hosted apply occurred.
+
+Read-only catalog SQL is in `scripts/phase3-remote-verify.sql`. Hosted Phase 3 history/catalog/dry-run status: **Not run in this finalization session**; no hosted credential/session was used. The owner's prior hosted Phase 2 status is still the nine-version baseline supplied above, but the new Phase 3 hosted history is unverified until the guarded script runs with authorized connectivity. No real hosted objects were queried or modified.
+
+#### Automated evidence and current status
+
+| Check | Result | Notes |
+| --- | --- | --- |
+| `npm.cmd run test:phase3:unit` | Passed, 14 tests | Final provider/schema, deterministic fault fixtures, commercial formatting/conflict classification, byte-bound input ceiling, no-op snapshot and stale-candidate tests; mock only. |
+| `npm.cmd run test:phase3:hosted-parser` | Passed | Exact Markdown/backtick + blank-cell captured history, expected Phase 2 and Phase 3 pending sets, dry-run and up-to-date text, plus local pinned CLI JSON format. No network. |
+| Clean migration replay + Phase 3 DB integration | Passed | The named disposable target `proposal-platform-phase3-replay-20261230`, API `127.0.0.1:57141`, replayed all eleven current migrations from clean state and passed the focused synthetic integration suite. The owner’s root local database was not reset. |
+| Phase 1/2 and Phase 2 recovery suites | Passed | `test-phase1.ps1` and `test-phase2.ps1` ran with local target verification; the Phase 2 E15–E22/E24 and file lifecycle suite passed. `npm.cmd run test:phase2:recovery` passed 9/9. The owner database was not reset. |
+| ESLint, typecheck, production build, `git diff --check` | Passed after final fixes | Build used local-only process settings and isolated `.next-phase3-validation`; owner app at port 3001 remained undisturbed. |
+| Real Claude | Not run | No key read or requested, no model call. Separate owner approval required. |
+| Hosted migration and post-migration validation | Not run | No hosted changes. See `docs/phase3-hosted-validation.md`. |
+| Production Inngest signature / deployed event | Not run | Local worker execution is owner-reported; production key, sync and deployment remain pending. |
+
+The clean replay harness exposed two Windows/pinned-CLI details: normal CLI stderr must be captured without throwing in PowerShell, and local `migration list` emits JSON rather than the hosted Markdown table. Both formats have parser regressions. The final run replayed all eleven current migrations and passed the integration suite, including the new pre-provider revocation regression.
+
+#### Remaining gates and focused retest
+
+The owner’s manual 7-test evidence is recorded, and the entire sequence does not need repetition. Target only: (1) stale tab takeover refreshes the latest authorized revision before inputs enable; (2) restore-to-identical saved field/section content does not create a revision; (3) old candidate becomes visibly stale after a newer revision; and (4) canonical fixed/range/TBD investment text and tax gap display. See [`docs/phase3-setup-and-validation.md`](phase3-setup-and-validation.md).
+
+Deferred UI refinement belongs to the owner’s separately approved prototype. Real-Claude T01/T04 acceptance, hosted Phase 3 apply/catalog/smoke, and production Inngest signature/event remain pending; Phase 3 is therefore **not marked fully complete**, and Phase 4 was not started.
+
+**Recommended commit message:** `feat: add durable mock proposal generation and candidate editor`
+Final security review found that membership, ownership, revision and context were checked at worker claim/context load, but not repeated in the last RPC before an external provider request. Migration `20261230221000` now rechecks organization state, active membership, draft owner/epoch/version/revision and the context fingerprint under the established organization/member → proposal → version → operation lock order immediately before recording `provider_started_at`. On mismatch it marks the operation stale, releases a pre-provider reservation, writes a sanitized audit event, and returns false. The clean disposable integration regression revokes membership after context load but before this marker and verifies stale state with no provider-start timestamp. No new migration version was added; the reviewed 221000 fingerprint above reflects this correction. The root owner database was not repaired or reset.

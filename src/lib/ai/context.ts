@@ -1,0 +1,102 @@
+import { createHash } from "node:crypto";
+import { GenerationContextSchema, GapSchema, NARRATIVE_KEYS, ProposalDocumentSchema, ProviderOutputSchema, SECTION_KEYS, type GenerationContext, type GenerationGap, type NarrativeSectionKey, type ProposalDocument, type SectionKey } from "./schema";
+import { analyzePricingNotes, formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
+
+export type OperationKind = "generate_full" | "regenerate_section";
+
+export function fingerprintRequest(input: { kind: OperationKind; sectionKey?: NarrativeSectionKey; editorialInstruction: string; versionId: string; ownerEpoch: number; expectedRevision: number }) {
+  const stable = JSON.stringify({ kind: input.kind, sectionKey: input.sectionKey ?? null, editorialInstruction: input.editorialInstruction.trim(), versionId: input.versionId, ownerEpoch: input.ownerEpoch, expectedRevision: input.expectedRevision });
+  return createHash("sha256").update(stable).digest("hex");
+}
+
+export function validateContext(input: unknown): GenerationContext {
+  const parsed = GenerationContextSchema.safeParse(input);
+  if (!parsed.success) throw new Error("Authorized generation context is invalid.");
+  const flat = JSON.stringify(parsed.data.intake) + JSON.stringify(parsed.data.commercial) + parsed.data.evidence.map((item) => item.text).join(" ");
+  if (!flat.replace(/[\s{}\[\]",:]/g, "").length) throw new Error("Add meaningful intake or supporting evidence before generation.");
+  if (JSON.stringify(parsed.data).length > 50_000) throw new Error("Generation context exceeds the configured limit.");
+  return parsed.data;
+}
+
+export function allowedSourceRefs(context: GenerationContext) {
+  return new Set([
+    ...Object.keys(context.intake).map((key) => `intake:${key}`),
+    ...Object.keys(context.commercial).map((key) => `commercial:${key}`),
+    "client:company_name", "client:contact_name", "client:industry", "organization:name",
+    "organization:currency_default", "template:proposal-v1",
+    ...context.evidence.map((entry) => entry.source_id),
+  ]);
+}
+
+export function buildMissingInformationGaps(context: GenerationContext): GenerationGap[] {
+  const intake = context.intake as Record<string, unknown>;
+  const gaps: GenerationGap[] = [];
+  const required: [string, string][] = [
+    ["client_needs_summary", "Client needs summary"], ["project_scope", "Project scope"],
+    ["goals_and_objectives", "Goals and objectives"], ["recommended_services", "Recommended services or deliverables"],
+  ];
+  for (const [field, label] of required) {
+    if (!String(intake[field] ?? "").trim()) gaps.push({ field, kind: "missing", severity: "needs_confirmation", message: `Confirm ${label.toLowerCase()} before relying on the proposal language.`, sourceRefs: [`intake:${field}`] });
+  }
+  if (!String(intake.proposed_timeline ?? "").trim()) gaps.push({ field: "proposed_timeline", kind: "missing", severity: "needs_confirmation", message: "Confirm a timeline. The generated timeline section will remain explicitly unconfirmed.", sourceRefs: ["intake:proposed_timeline"] });
+  if (!context.commercial || !Object.keys(context.commercial).length) gaps.push({ field: "commercial", kind: "missing", severity: "needs_confirmation", message: "Confirm commercial information in the canonical pricing controls.", sourceRefs: ["commercial:kind"] });
+  gaps.push({ field: "approved_terms", kind: "missing", severity: "informational", message: "No approved organization terms are configured in this draft. Do not treat generated terms language as contractual.", sourceRefs: [] });
+
+  return [...gaps, ...analyzePricingNotes(String(intake.estimated_pricing ?? ""), context.commercial)];
+}
+
+function canonicalSection(key: "timeline" | "investment" | "terms", context: GenerationContext) {
+  const intake = context.intake as Record<string, unknown>;
+  if (key === "timeline") { const proposed = String(intake.proposed_timeline ?? "").trim(); return { key, body: proposed ? `Proposed timeline (not confirmed): ${proposed}` : "Timeline not confirmed.", sourceRefs: ["intake:proposed_timeline"] }; }
+  if (key === "investment") return { key, body: formatCanonicalCommercial(context.commercial), sourceRefs: Object.keys(context.commercial).map((field) => `commercial:${field}`) };
+  return { key, body: "No approved organization terms are configured for this proposal. Confirm terms through the authorized human review process.", sourceRefs: [] };
+}
+
+function unsupportedNumericClaims(sections: { key: string; body: string }[], context: GenerationContext): GenerationGap[] {
+  const trusted = JSON.stringify({ client: context.client, intake: context.intake, commercial: context.commercial, evidence: context.evidence });
+  const gaps: GenerationGap[] = [];
+  for (const section of sections) {
+    const numbers = section.body.match(/\b\d+(?:[,.]\d+)*(?:%|\s?(?:USD|EUR|GBP|NGN))?\b/g) ?? [];
+    const unsupported = [...new Set(numbers)].filter((number) => !trusted.includes(number.trim()));
+    if (unsupported.length) gaps.push({ field: `section:${section.key}`, kind: "unsupported", severity: "needs_confirmation", message: `Review unsupported numeric claim(s): ${unsupported.slice(0, 5).join(", ")}.`, sourceRefs: [] });
+  }
+  return gaps;
+}
+
+export function validateAndBuildCandidate(raw: unknown, contextValue: unknown, mode: { kind: OperationKind; sectionKey?: NarrativeSectionKey }) {
+  const context = validateContext(contextValue);
+  let decoded = raw;
+  if (typeof decoded === "string") {
+    try { decoded = JSON.parse(decoded) as unknown; }
+    catch { throw new Error("The provider returned malformed proposal JSON. The saved draft was not changed."); }
+  }
+  const parsed = ProviderOutputSchema.safeParse(decoded);
+  if (!parsed.success) throw new Error("The provider output did not match the proposal schema. The saved draft was not changed.");
+  const sections = parsed.data.sections;
+  const keys = sections.map((section) => section.key);
+  if (new Set(keys).size !== keys.length) throw new Error("The provider returned duplicate sections. The saved draft was not changed.");
+  const expected = mode.kind === "generate_full" ? [...NARRATIVE_KEYS] : mode.sectionKey ? [mode.sectionKey] : [];
+  if (keys.length !== expected.length || expected.some((key) => !keys.includes(key))) throw new Error("The provider returned missing or unexpected sections. The saved draft was not changed.");
+  const sources = allowedSourceRefs(context);
+  for (const section of sections) {
+    const invalid = section.sourceRefs.find((source) => !sources.has(source));
+    if (invalid) throw new Error("The provider cited a source outside the authorized proposal context.");
+  }
+  for (const gap of parsed.data.gaps) {
+    if (gap.sourceRefs.some((source) => !sources.has(source))) throw new Error("The provider cited a gap source outside the authorized proposal context.");
+  }
+
+  const deterministic = mode.kind === "generate_full" ? [canonicalSection("timeline", context), canonicalSection("investment", context), canonicalSection("terms", context)] : [];
+  const allSections = [...sections, ...deterministic].sort((a, b) => SECTION_KEYS.indexOf(a.key as SectionKey) - SECTION_KEYS.indexOf(b.key as SectionKey));
+  const document: ProposalDocument = { schemaVersion: "proposal-v1", sections: allSections };
+  if (mode.kind === "generate_full") {
+    if (document.sections.length !== 10 || new Set(document.sections.map((section) => section.key)).size !== 10) throw new Error("The complete proposal did not contain each required section exactly once.");
+  }
+  const documentParsed = ProposalDocumentSchema.safeParse(document);
+  if (!documentParsed.success) throw new Error("Candidate document validation failed; saved draft was not changed.");
+  const gaps = [...buildMissingInformationGaps(context), ...parsed.data.gaps, ...unsupportedNumericClaims(sections, context)];
+  const uniqueGaps = [...new Map(gaps.map((gap) => [JSON.stringify(gap), gap])).values()].map((gap) => GapSchema.parse(gap));
+  const warnings = [...parsed.data.warnings, "AI-written narrative requires human fact checking against the cited sources before external use."];
+  if (parsed.data.warnings.some((warning) => warning.length > 500)) throw new Error("Provider warning exceeded the configured limit.");
+  return { document: documentParsed.data, gaps: uniqueGaps, warnings };
+}

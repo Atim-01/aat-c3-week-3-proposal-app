@@ -1,6 +1,11 @@
 export type MembershipRole = "owner" | "admin" | "manager" | "sales_rep";
 export type MembershipStatus = "active" | "deactivated";
 export type ProposalStatus = "draft" | "archived";
+export type GenerationStatus = "queued" | "running" | "succeeded" | "failed" | "unknown" | "stale" | "accepted" | "discarded";
+export type GenerationKind = "generate_full" | "regenerate_section";
+export type ProposalSection = { key: string; body: string; sourceRefs: string[] };
+export type ProposalDocument = { schemaVersion: "proposal-v1"; sections: ProposalSection[] };
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined };
 
 type Table<Row> = {
   Row: Row;
@@ -47,9 +52,13 @@ export type Database = {
       audit_events: Table<{ id: string; org_id: string; actor_id: string | null; action: string; resource_type: string; resource_id: string | null; metadata: Record<string, unknown>; created_at: string }>;
       clients: Table<{ org_id: string; id: string; company_name: string; contact_name: string; contact_email: string; industry: string; created_by: string; archived_at: string | null; created_at: string; updated_at: string }>;
       proposals: Table<{ org_id: string; id: string; client_id: string; title: string; status: ProposalStatus; owner_id: string; created_by: string; owner_epoch: number; current_version_id: string; archived_at: string | null; created_at: string; updated_at: string }>;
-      proposal_versions: Table<{ org_id: string; proposal_id: string; id: string; version_no: number; revision: number; intake: Record<string, unknown>; commercial: Record<string, unknown>; created_by: string; created_at: string; updated_at: string }>;
+      proposal_versions: Table<{ org_id: string; proposal_id: string; id: string; version_no: number; revision: number; intake: Record<string, unknown>; commercial: Record<string, unknown>; proposal_document: ProposalDocument; created_by: string; created_at: string; updated_at: string }>;
       proposal_contributors: Table<{ org_id: string; proposal_id: string; user_id: string; first_contributed_at: string; last_contributed_at: string }>;
       supporting_files: Table<{ org_id: string; proposal_id: string; version_id: string; id: string; object_path: string; original_name: string; mime_type: string; byte_size: number; state: string; extracted_text: string | null; extraction_error: string | null; created_by: string; created_at: string; updated_at: string }>;
+      generation_operations: Table<{ id: string; org_id: string; proposal_id: string; version_id: string; kind: GenerationKind; section_key: string | null; requested_by: string; request_key: string; request_fingerprint: string; context_fingerprint: string; base_revision: number; owner_epoch: number; editorial_instruction: string; status: GenerationStatus; provider_mode: "mock" | "anthropic"; model_id: string | null; prompt_version: string; schema_version: string; attempt_count: number; worker_claim_id: string | null; worker_claim_expires_at: string | null; provider_started_at: string | null; reserved_micros: number; retryable: boolean; last_error_code: string | null; candidate_id: string | null; created_at: string; updated_at: string; completed_at: string | null }>;
+      generation_candidates: Table<{ id: string; org_id: string; operation_id: string; proposal_id: string; version_id: string; requested_by: string; kind: GenerationKind; section_key: string | null; base_revision: number; owner_epoch: number; context_fingerprint: string; document: ProposalDocument; gaps: Json[]; warnings: Json[]; state: "pending" | "accepted" | "discarded" | "stale"; model_id: string | null; input_tokens: number | null; output_tokens: number | null; created_at: string; resolved_at: string | null }>;
+      generation_usage_ledger: Table<{ id: string; org_id: string; operation_id: string; user_id: string; attempt_no: number; provider_mode: "mock" | "anthropic"; model_id: string | null; input_tokens: number | null; output_tokens: number | null; reserved_micros: number; estimate_micros: number | null; state: "reserved" | "in_flight" | "settled" | "released" | "unknown" | "synthetic"; pricing_version: string | null; created_at: string; settled_at: string | null }>;
+      generation_dispatch_outbox: Table<{ id: string; org_id: string; operation_id: string; event_kind: string; state: "pending" | "dispatching" | "sent" | "failed"; attempts: number; next_attempt_at: string; claim_id: string | null; claim_expires_at: string | null; sent_at: string | null; last_error_code: string | null; created_at: string; updated_at: string }>;
     };
     Views: Record<string, never>;
     Functions: {
@@ -75,6 +84,19 @@ export type Database = {
       finalize_supporting_file: { Args: { p_org_id: string; p_file_id: string; p_state: string; p_extracted_text: string | null; p_error?: string | null }; Returns: undefined };
       delete_supporting_file: { Args: { p_org_id: string; p_file_id: string; p_proposal_id: string; p_version_id: string; p_client_instance_id: string; p_token_hash_hex: string; p_fence: number; p_owner_epoch: number }; Returns: undefined };
       begin_supporting_file_removal: { Args: { p_org_id: string; p_file_id: string; p_proposal_id: string; p_version_id: string; p_client_instance_id: string; p_token_hash_hex: string; p_fence: number; p_owner_epoch: number }; Returns: undefined };
+      create_generation_operation: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string; p_kind: GenerationKind; p_section_key: string | null; p_client_instance_id: string; p_token_hash_hex: string; p_fence: number; p_owner_epoch: number; p_expected_revision: number; p_request_key: string; p_request_fingerprint: string; p_editorial_instruction?: string }; Returns: { operation_id: string; status: GenerationStatus; context_fingerprint: string; provider_mode: "mock" | "anthropic" }[] };
+      save_proposal_section: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string; p_client_instance_id: string; p_token_hash_hex: string; p_fence: number; p_owner_epoch: number; p_expected_revision: number; p_section_key: string; p_body: string }; Returns: number };
+      accept_generation_candidate: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string; p_candidate_id: string; p_client_instance_id: string; p_token_hash_hex: string; p_fence: number; p_owner_epoch: number; p_expected_revision: number }; Returns: number };
+      discard_generation_candidate: { Args: { p_org_id: string; p_candidate_id: string }; Returns: boolean };
+      claim_generation_operation: { Args: { p_operation_id: string; p_claim_id: string }; Returns: { operation_id: string; org_id: string; proposal_id: string; version_id: string; claim_id: string }[] };
+      load_generation_context: { Args: { p_operation_id: string; p_claim_id: string }; Returns: Json };
+      mark_generation_provider_started: { Args: { p_operation_id: string; p_claim_id: string; p_model_id: string }; Returns: boolean };
+      finish_generation_operation: { Args: { p_operation_id: string; p_claim_id: string; p_outcome: string; p_document: Json; p_gaps: Json; p_warnings: Json; p_model_id: string; p_input_tokens: number; p_output_tokens: number; p_estimate_micros: number | string; p_error_code?: string }; Returns: string };
+      claim_generation_outbox: { Args: { p_limit?: number }; Returns: { outbox_id: string; operation_id: string; claim_id: string }[] };
+      finish_generation_outbox: { Args: { p_outbox_id: string; p_claim_id: string; p_sent: boolean; p_error_code?: string }; Returns: boolean };
+      reconcile_generation_operations: { Args: { p_limit?: number }; Returns: { requeued: number; uncertain: number; failed: number }[] };
+      configure_organization_ai_budget: { Args: { p_org_id: string; p_enabled: boolean; p_monthly_cap_micros: number; p_max_operation_micros: number; p_max_org_concurrency: number; p_max_user_concurrency: number }; Returns: boolean };
+      configure_project_ai_budget: { Args: { p_enabled: boolean; p_provider_mode: "mock" | "anthropic"; p_cap_micros: number; p_max_operation_micros: number }; Returns: boolean };
     };
     Enums: { membership_role: MembershipRole; membership_status: MembershipStatus; proposal_status: ProposalStatus };
     CompositeTypes: Record<string, never>;

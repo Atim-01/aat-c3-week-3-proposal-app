@@ -8,7 +8,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ org
   const { data: proposal, error } = await context.supabase.from("proposals").select("id,client_id,title,status,owner_id,created_by,owner_epoch,current_version_id,updated_at,archived_at").eq("org_id", orgId).eq("id", proposalId).maybeSingle();
   if (error || !proposal) return privateJson({ error: "Proposal unavailable." }, 404);
   const [{ data: version }, { data: client }, { data: files }] = await Promise.all([
-    context.supabase.from("proposal_versions").select("id,version_no,revision,intake,commercial,updated_at").eq("org_id", orgId).eq("proposal_id", proposalId).eq("id", proposal.current_version_id).maybeSingle(),
+    context.supabase.from("proposal_versions").select("id,version_no,revision,intake,commercial,proposal_document,updated_at").eq("org_id", orgId).eq("proposal_id", proposalId).eq("id", proposal.current_version_id).maybeSingle(),
     context.supabase.from("clients").select("id,company_name,contact_name,contact_email").eq("org_id", orgId).eq("id", proposal.client_id).maybeSingle(),
     context.supabase.from("supporting_files").select("id,original_name,mime_type,byte_size,state,extraction_error,created_at").eq("org_id", orgId).eq("proposal_id", proposalId).eq("version_id", proposal.current_version_id).order("created_at"),
   ]);
