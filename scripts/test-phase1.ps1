@@ -1,5 +1,9 @@
 $ErrorActionPreference = "Stop"
+$env:SUPABASE_TELEMETRY_DISABLED = "1"
+$savedPreference = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 $statusText = & npm.cmd --cache .npm-cache exec --yes --package supabase@3.8.0 -- supabase status --output json 2>$null
+$ErrorActionPreference = $savedPreference
 if ($LASTEXITCODE -ne 0) { throw "Local Supabase is not running. Start it with the pinned Supabase CLI first." }
 $status = ($statusText -join "`n") | ConvertFrom-Json
 $env:LOCAL_SUPABASE_URL = $status.API_URL

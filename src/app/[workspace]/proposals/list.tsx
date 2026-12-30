@@ -1,0 +1,10 @@
+"use client";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+type Proposal = { id: string; title: string; status: "draft" | "archived"; owner_id: string; updated_at: string; client: { company_name: string } | null };
+export function ProposalList({ orgId, workspace }: { orgId: string; workspace: string }) {
+  const [items, setItems] = useState<Proposal[]>([]); const [q, setQ] = useState(""); const [status, setStatus] = useState(""); const [message, setMessage] = useState(""); const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => { setLoading(true); const url = new URL(`/api/organizations/${orgId}/proposals`, location.origin); if (q) url.searchParams.set("q", q); if (status) url.searchParams.set("status", status); const r = await fetch(url, { cache: "no-store" }); const d = await r.json(); setLoading(false); if (r.ok) setItems(d.proposals); else setMessage(d.error ?? "Proposals could not be loaded."); }, [orgId, q, status]);
+  useEffect(() => { const timer = setTimeout(() => void load(), 180); return () => clearTimeout(timer); }, [load]);
+  return <div className="proposal-list"><div className="filter-row"><label>Search proposals<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title" maxLength={120} /></label><label>Status<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Active drafts</option><option value="archived">Archived</option></select></label></div>{loading ? <p className="empty-state" role="status">Loading proposals…</p> : items.length ? <div className="proposal-cards">{items.map((p) => <Link className="proposal-card" key={p.id} href={`/${workspace}/proposals/${p.id}`}><div><span className={`status-chip ${p.status}`}>{p.status}</span><h2>{p.title}</h2><p>{p.client?.company_name ?? "Client unavailable"}</p></div><small>Updated {new Date(p.updated_at).toLocaleString()}</small></Link>)}</div> : <p className="empty-state">No proposals match this view. Start with a client and a verified intake.</p>}{message && <p role="alert">{message}</p>}</div>;
+}

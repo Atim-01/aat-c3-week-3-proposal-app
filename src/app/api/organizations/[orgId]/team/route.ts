@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { inviteSchema, memberSchema } from "@/lib/validation/auth";
 import { originAllowed, privateJson, readJson } from "@/lib/supabase/response";
+import { appUrl } from "@/lib/app-origin";
 import { createHash, randomBytes } from "node:crypto";
 
 export async function GET(_request: Request, context: { params: Promise<{ orgId: string }> }) {
@@ -27,10 +28,11 @@ export async function POST(request: Request, context: { params: Promise<{ orgId:
   if (!user?.email_confirmed_at) return privateJson({ error: "Verified sign in required." }, 401);
   const token = randomBytes(32).toString("base64url");
   const tokenHash = createHash("sha256").update(token).digest("hex");
+  const inviteUrl = appUrl(`/accept-invitation?token=${encodeURIComponent(token)}`, request);
+  if (!inviteUrl) return privateJson({ error: "Application URL is not configured safely." }, 500);
   const { data, error } = await supabase.rpc("create_invitation", { p_org_id: orgId, p_email: parsed.data.email, p_role: parsed.data.role, p_token_hash: tokenHash });
   if (error || !data?.[0]) return privateJson({ error: "Invitation could not be created. Check your workspace permissions and existing invitations." }, 403);
-  const url = new URL(`/accept-invitation?token=${encodeURIComponent(token)}`, request.url).toString();
-  return privateJson({ invitation: data[0], inviteUrl: url, emailDelivery: "unavailable-until-smtp-configured" }, 201);
+  return privateJson({ invitation: data[0], inviteUrl, emailDelivery: "unavailable-until-smtp-configured" }, 201);
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ orgId: string }> }) {
