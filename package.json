@@ -7,9 +7,11 @@
   },
   "scripts": {
     "dev": "next dev",
+    "dev:phase5:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-phase5-local.ps1",
     "dev:phase3:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-phase3-local.ps1",
     "build:phase3:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-phase3-local.ps1",
     "build:phase4:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-phase4-local.ps1",
+    "build:phase5:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-phase5-local.ps1",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -19,10 +21,14 @@
     "test:phase2:recovery": "node --test tests/unit/phase2-recovery.test.mjs",
     "test:phase3:unit": "node --conditions=react-server --import tsx --test tests/unit/phase3-generation.test.ts",
     "test:phase4:unit": "node --conditions=react-server --import tsx --test tests/unit/phase4-pdf.test.ts",
+    "test:phase5:unit": "node --conditions=react-server --import tsx --test tests/unit/phase5-delivery.test.ts",
+    "test:phase5:reset-safety": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/unit/phase5-reset-safety.test.ps1",
     "test:phase3:hosted-parser": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/unit/phase3-hosted-migration-parser.test.ps1",
     "test:phase3:integration": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase3-disposable.ps1",
     "test:phase4:integration": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase4-disposable.ps1",
-    "inngest:dev": "inngest-cli dev --no-discovery --sdk-url http://127.0.0.1:3001/api/inngest --port 8288"
+    "test:phase5:integration": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase5-integration.ps1",
+    "inngest:dev": "inngest-cli dev --no-discovery --sdk-url http://127.0.0.1:3001/api/inngest --port 8288",
+    "inngest:dev:phase5": "inngest-cli dev --no-discovery --sdk-url http://127.0.0.1:3002/api/inngest --port 8289"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",

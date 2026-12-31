@@ -35,7 +35,11 @@
     "**/*.ts",
     "**/*.tsx",
     ".next-phase4-validation/types/**/*.ts",
-    ".next-phase4-validation/dev/types/**/*.ts"
+    ".next-phase4-validation/dev/types/**/*.ts",
+    ".next-phase5-validation/types/**/*.ts",
+    ".next-phase5-validation/dev/types/**/*.ts",
+    ".next-phase5-integration/types/**/*.ts",
+    ".next-phase5-integration/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

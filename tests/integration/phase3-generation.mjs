@@ -10,7 +10,13 @@ const service = process.env.LOCAL_SUPABASE_SECRET_KEY;
 const mailpit = process.env.LOCAL_MAILPIT_URL;
 assert.ok(url && anon && service && mailpit, "disposable local Supabase credentials and Mailpit are required");
 assert.equal(new URL(url).hostname, "127.0.0.1", "tests only target loopback Supabase");
-assert.equal(new URL(url).port, "57141", "tests only target the Phase 3 replay project");
+const safeProjectPorts = new Map([
+  ["proposal-platform-phase3-replay-20261230", "57141"],
+  ["proposal-platform-phase5-replay-20261231", "57341"],
+]);
+const configuredProjectId = process.env.LOCAL_SUPABASE_PROJECT_ID ?? "proposal-platform-phase3-replay-20261230";
+assert.ok(safeProjectPorts.has(configuredProjectId), "tests only target an explicitly named disposable Phase 3 or Phase 5 project");
+assert.equal(new URL(url).port, safeProjectPorts.get(configuredProjectId), "loopback port must match the explicitly named disposable project");
 
 const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

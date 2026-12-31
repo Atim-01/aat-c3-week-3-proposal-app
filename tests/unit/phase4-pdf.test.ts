@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { writeFile } from "node:fs/promises";
+import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { renderApprovedProposalPdf } from "../../src/lib/pdf/render-approved-proposal";
 
 const sectionKeys = ["executive_summary", "objectives", "solution", "scope", "deliverables", "timeline", "investment", "assumptions", "terms", "next_steps"];
@@ -24,13 +25,32 @@ const approval = { approvedAt: "2026-12-31T15:30:00.000Z", approvedBy: "Syntheti
 
 async function extract(pdf: Buffer) {
   const document = await getDocument({ data: new Uint8Array(pdf), disableFontFace: true, useSystemFonts: false }).promise;
-  const pages: string[] = [];
+  const pages: Array<{ text: string; items: Array<{ str: string; transform: number[]; width: number; height: number }>; width: number; height: number; graphicsStateBalanced: boolean }> = [];
   for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
     const page = await document.getPage(pageNumber);
     const content = await page.getTextContent();
-    pages.push(content.items.map((item) => "str" in item ? item.str : "").join(" "));
+    const items = content.items.flatMap((item) => "str" in item
+      ? [{ str: item.str, transform: item.transform, width: item.width, height: item.height }]
+      : []);
+    const operators = await page.getOperatorList();
+    let graphicsDepth = 0;
+    let minGraphicsDepth = 0;
+    for (const operator of operators.fnArray) {
+      if (operator === OPS.save) graphicsDepth++;
+      if (operator === OPS.restore) {
+        graphicsDepth--;
+        minGraphicsDepth = Math.min(minGraphicsDepth, graphicsDepth);
+      }
+    }
+    pages.push({
+      text: items.map((item) => item.str).join(" "),
+      items,
+      width: page.view[2],
+      height: page.view[3],
+      graphicsStateBalanced: minGraphicsDepth === 0 && graphicsDepth === 0,
+    });
   }
-  return { count: pages.length, text: pages.join("\n") };
+  return { count: pages.length, text: pages.map((page) => page.text).join("\n"), pages };
 }
 
 test("approved PDF is deterministic, extractable, canonical and excludes internal source/gap metadata", async () => {
@@ -63,6 +83,17 @@ test("range and TBD canonical pricing render without fabricated amounts", async 
   assert.doesNotMatch(tbdText, /Verified proposal fee:/);
 });
 
+test("email-enabled approved snapshot renders the same PDF without exposing recipient or email body", async () => {
+  const snapshot = {
+    ...baseSnapshot,
+    recipient: { deliveryMode: "email", email: "contact@example.test", emailConfirmed: true },
+    email: { subject: "Synthetic private subject", body: "Synthetic private email body must not appear in the PDF.", bodyFormat: "text/plain" },
+  };
+  const parsed = await extract(await renderApprovedProposalPdf(snapshot, snapshotHash, approval));
+  assert.match(parsed.text, /Synthetic workflow proposal/);
+  assert.doesNotMatch(parsed.text, /contact@example\.test|Synthetic private subject|Synthetic private email body/);
+});
+
 test("long untrusted narrative wraps across valid pages without creating active markup", async () => {
   const longText = ("Synthetic long narrative includes plain literal text, angle brackets <tag>, and a harmless URL string. ").repeat(100);
   const snapshot = { ...baseSnapshot, sections: sectionKeys.map((key) => ({ key, body: key === "investment" ? "" : `${key}: ${longText}` })) };
@@ -72,6 +103,40 @@ test("long untrusted narrative wraps across valid pages without creating active 
   assert.match(parsed.text, /<tag>/);
   assert.match(parsed.text, /Next steps/);
   assert.match(parsed.text, /Approved snapshot SHA-256/);
+});
+
+test("two-page approved PDF keeps each footer on its source page with balanced graphics state", async () => {
+  const repeatedParagraph = "Verified synthetic scope remains bounded, client-facing, and grounded in the approved snapshot. ".repeat(5);
+  const twoPageSnapshot = {
+    ...baseSnapshot,
+    sections: sectionKeys.map((key) => ({
+      key,
+      body: key === "investment" ? "" : `${key}: ${repeatedParagraph}`,
+    })),
+  };
+  const pdf = await renderApprovedProposalPdf(twoPageSnapshot, snapshotHash, approval);
+  const parsed = await extract(pdf);
+  const sampleOutput = process.env.PHASE5_PDF_SAMPLE_OUTPUT;
+  if (sampleOutput) await writeFile(sampleOutput, pdf, { flag: "wx" });
+
+  assert.equal(parsed.count, 2, "footer rendering must not append pages beyond the two content pages");
+  for (let index = 0; index < parsed.pages.length; index++) {
+    const page = parsed.pages[index];
+    const hashItem = page.items.find((item) => item.str === `Approved snapshot SHA-256 ${snapshotHash}`);
+    const numberItem = page.items.find((item) => item.str === `${index + 1} / 2`);
+    assert.ok(hashItem, `snapshot hash footer is present on content page ${index + 1}`);
+    assert.ok(numberItem, `correct page number is present on content page ${index + 1}`);
+    assert.ok(Math.abs(hashItem.transform[4] - 55) < 1, "snapshot hash is aligned to the left footer margin");
+    assert.ok(Math.abs(hashItem.transform[5] - 32) < 5, `snapshot hash is placed in the bottom footer band (y=${hashItem.transform[5]})`);
+    assert.ok(Math.abs(page.width - numberItem.transform[4] - numberItem.width - 55) < 1, "page number is aligned to the right footer margin");
+    assert.ok(page.graphicsStateBalanced, `PDF graphics state is balanced on page ${index + 1}`);
+  }
+  assert.match(parsed.pages[0].text, /Executive summary/);
+  assert.match(parsed.pages[1].text, /Next steps/);
+  assert.match(parsed.text, /Verified proposal fee: USD 250\.00/);
+  const pdfSource = pdf.toString("latin1");
+  assert.ok(pdfSource.includes("/FontFile2"), "the PDF embeds its TrueType font program for rendering");
+  assert.ok(pdfSource.includes("/ToUnicode"), "embedded fonts retain a Unicode map for text extraction");
 });
 
 test("invalid, duplicate or incomplete frozen content fails before any PDF can be returned", async () => {

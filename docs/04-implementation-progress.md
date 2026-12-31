@@ -557,3 +557,107 @@ For Phase 5, any future delivery intent must bind to this exact current approved
 All Phase 4 changes remain unstaged and uncommitted for owner review. No hosted migration, stage, commit, push, deploy, real Claude request or email send was performed.
 
 **Recommended commit message:** `feat(phase4): implement independent approval and immutable PDF export`
+
+## Phase 5 — local delivery and operations (2026-12-31)
+
+### Gate A — Phase 4 PDF worker and HTTP gaps closed first
+
+**Status: Worker and HTTP assertions passed on the dedicated Phase 5 runtime; the original reset-isolation claim below is corrected.** The separate project `proposal-platform-phase5-replay-20261231` was verified by Supabase CLI at API `http://127.0.0.1:57341`, database port `57342`, and its Docker project label before test writes. The production-like Next.js server used `http://127.0.0.1:3002`, process-only local credentials, mock AI and no live email. `.env.local` was not edited or inspected.
+
+The corrected PDF worker path is exercised through `runClaimedProposalPdfExport`, the same server-only implementation called by the Inngest worker. A controlled injected interruption occurred after a real private Storage upload and byte verification but before ready settlement. The test observed a running operation, reserved artifact and actual object bytes with the expected byte size and SHA-256. After expiring the old database claim in the disposable database, a fresh fenced claim verified and reused that same deterministic object. It created one ready artifact and one ready audit entry; the stale claim could not change the result. A separate synthetic operation installed a temporary local PostgreSQL trigger at the upload/settlement boundary. The ready transaction rolled back, the worker recorded a retryable `unknown`, and explicit retry reused the existing digest-verified bytes to settle exactly one ready artifact. The temporary trigger was dropped in `finally`.
+
+The real Next.js download route returned a parseable PDF whose actual HTTP bytes matched the saved artifact digest, with `application/pdf`, sanitized attachment disposition, `private, no-store`, and `nosniff` headers. Anonymous/invalid sessions, wrong proposal, cross-tenant workspace, deactivated membership, stale version, missing object and corrupt object were denied without PDF bytes or private artifact metadata. Missing/corrupt/denied requests produced no successful-download audit event. The downloaded PDF parser confirmed all frozen narrative sections and canonical TBD pricing and excluded internal gap/warning text. Existing approval, revision and submitted-version history remained intact.
+
+Command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase5-gate-a.ps1 -ResetDatabase`. The worker and HTTP assertions passed against the process-configured disposable API. **The reset-isolation statement in the original Gate A note was incorrect:** the script had verified the disposable project, then popped back to the caller's working directory before invoking `supabase db reset`. When launched from the repository root, that reset selected the root project config. This is a credible cause of the local database incident described in the correction below. Do not treat this Gate A invocation as proof that the owner database was untouched or as clean-replay evidence. Private artifact table reads in tests use read-only local SQL because those internal tables intentionally deny direct REST reads, including service-role REST access; no production grants were widened.
+
+Gate A does not establish hosted, deployed, live provider, or owner browser acceptance. The reference UI remains untouched. Phase 5 implementation continues below this gate.
+
+### Phase 5 closeout and current evidence (2026-12-31)
+
+**Status: local Phase 5 implementation and the previously recorded mock integration run are ready for owner review, with the database incident and outstanding gates below.** No hosted migration, deployment, live Claude request, real email or Inngest Cloud event occurred. The approved UI reference was not changed or integrated.
+
+#### Implemented
+
+- Added six additive migrations from `20261231230000` through `20261231235000`. They add the `released` lifecycle state, frozen delivery preferences, tenant-scoped delivery intents/outbox/events, service-only claim/settlement/recovery RPCs and a sanitized operations summary. The Phase 1–4 migration files were fingerprint-checked unchanged during the disposable upgrade/replay.
+- External delivery recording binds an authorized report to the exact current approved version, artifact, digest and bounded reason/date/note. It records what the user says they shared; it is not independent proof of recipient receipt. Email intents require current membership/role and the exact frozen approval, use idempotency and an ID-only Inngest event, and run through the existing durable worker/outbox.
+- The only email adapter is local synthetic mock. Its acceptance is explicitly distinct from delivery or reading. Uncertain outcomes do not auto-retry; an authorized resolution is required. Revision, reassignment/archive and additional release effects remain blocked while an external outcome is unresolved.
+- Private approved PDF bytes are checked against stored size and SHA-256 before the mock transport. The operations view omits recipient/body, object paths, raw audit metadata and credentials. Database authorization remains in guarded RPCs and current-membership checks.
+- Updated the runbook and added an evidence matrix at [`phase5-evidence-matrix.md`](phase5-evidence-matrix.md). The full local setup and manual review checklist remain in [`phase5-setup-and-validation.md`](phase5-setup-and-validation.md); hosted/live gates remain in [`phase5-hosted-and-release-validation.md`](phase5-hosted-and-release-validation.md).
+
+#### Phase 5 migration fingerprints
+
+| Version | File | SHA-256 |
+| --- | --- | --- |
+| 20261231230000 | `20261231230000_phase5_release_status.sql` | `123d7ef13d2da721ed5ddf6afcafab839f69023dd97893b08b9d98cc590ee830` |
+| 20261231231000 | `20261231231000_phase5_delivery_schema.sql` | `d9a3694a6a7dabe0286278721baefd72d6fc24dd27a1a4424080e5ee49f08454` |
+| 20261231232000 | `20261231232000_phase5_release_guards_and_email_snapshot.sql` | `af4466e79e1fea728c69e4c5d2cde910f2442334fc91c78f8f74e753d5e91cc0` |
+| 20261231233000 | `20261231233000_phase5_release_and_email_intents.sql` | `83d9df0bc9ba01c1469edb6e07f69cbcc4ec98d86d78fac3e64ed92e9d7d2b87` |
+| 20261231234000 | `20261231234000_phase5_delivery_worker_and_recovery.sql` | `56590459458b9664c8aa822cabffc400d7b5a198f043fa1ba624a7a92dedabbc` |
+| 20261231235000 | `20261231235000_phase5_operations_overview.sql` | `6148769aef8f8250ea872cd95e53be667bdb2c4b95661f4e84472ff4034b0dda` |
+
+#### Actual validation results
+
+| Check | Result | Scope and limits |
+| --- | --- | --- |
+| Populated Phase 4 → Phase 5 upgrade and exact preservation | **Passed in the recorded disposable run** | Phase 5 added to the dedicated local project. The snapshot check preserved 23 Phase 1–4 table counts, two frozen snapshot hashes and one ready PDF artifact. |
+| Clean Phase 1–5 migration replay | **Passed in the recorded disposable run** | Exactly 22 ordered migrations applied; no pending versions. The disposable target was `proposal-platform-phase5-replay-20261231`, API `127.0.0.1:57341`, DB `127.0.0.1:57342`. This is the main integration harness result, not the Gate A reset invocation. |
+| `npm.cmd run test:phase5:integration` | **Passed in the recorded run** | Auth/tenancy, Phase 2 lease/storage, Phase 3 mock generation/budgets/candidate replay, Phase 4 approval/PDF/download and Phase 5 email mock/external record/idempotency/unknown-resolution flows. The aggregate command was not rerun after the later Gate A reset-script safety-only edit. |
+| `npm.cmd run test:phase5:unit` | **Passed, 6/6** | Delivery states, preview/confirmation and synthetic provider behavior. |
+| `npm.cmd run test:phase4:unit` | **Passed, 6/6 in focused rerun** | Includes frozen email-snapshot exclusion, exact two-page pagination, footer placement, graphics-state balance and embedded-font/Unicode-map regression. |
+| `npm.cmd run test:phase3:unit` | **Passed, 14/14** | Mock generation/schema/failure regression suite. |
+| `npm.cmd run test:phase2:recovery` | **Passed, 9/9** | Existing recovery and authorization unit regression suite. |
+| Supabase migration-history parser regression | **Passed** | Exact Markdown/backtick/blank-cell fixture from the prior hosted dry-run issue. |
+| `npm.cmd run lint` / `npm.cmd run typecheck` | **Passed** | Recorded final Phase 5 source validation. |
+| `npm.cmd run build:phase5:local` | **Passed** | Next.js 16.5.2 optimized production build and route generation using the isolated local process configuration. |
+| `git diff --check` | **Passed after final documentation/script corrections** | Only Git's expected LF-to-CRLF notices were printed. |
+| Reset-wrapper parser and static guard check | **Passed after the corrections** | PowerShell parser accepted all three Phase 5 reset scripts; static inspection found every reset enclosed by replay-root `Push-Location`/`Pop-Location` and preceded by fresh API/database URL and Docker project-label verification. No reset was run. |
+| `npm.cmd run test:phase5:reset-safety` | **Passed** | Six mocked cases; the mock reset callback ran only for the matching disposable target, and no database command was executed. |
+| PDF visual rendering | **Passed for the fresh synthetic sample** | Chrome rendered both pages with legible text and bottom-positioned hash/page-number footers. Poppler tools were unavailable and were not rerun. |
+| Real Claude, live email, production Inngest signature, hosted validation, owner browser suite | **Not run** | No credentials were read or requested, and no external side effects were attempted. |
+
+#### Earlier immutable PDF and corrected sample
+
+The earlier immutable approved PDF from the recorded HTTP test remains at `.tmp/phase5-approved-synthetic-53c88143814e43cd86042fd9709dbf50.pdf` (36,506 bytes; SHA-256 `351221787ecfe5cdca56199b4b5f074c0d1a9a1abdfd3619988df10ecf6383e7`) and was not modified. The corrected fresh synthetic sample is `.tmp/phase5-approved-synthetic-footer-fixed-7c55fe179ede46478b7989587cf9ad46.pdf` (29,850 bytes; SHA-256 `909988d33e092fda4457467e760c9e9e8db6a701602cc1b0ee0a726716759f26`): exactly two pages, both footer labels at PDF.js y=31.663, balanced operator stacks, extractable sections and USD 250.00 commercial text, embedded TrueType font and Unicode map. Chrome visually rendered both pages legibly. See the Phase 5 PDF follow-up below for the defect and fix.
+
+#### Local database reset investigation (read-only)
+
+The root Supabase config identifies `proposal-platform-phase1-local`, with API port `55431` and PostgreSQL port `55432`. A read-only Docker inventory identified its database container as `supabase_db_proposal-platform-phase1-local`; the separate Phase 5 container is `supabase_db_proposal-platform-phase5-replay-20261231` on port `57342`. Read-only SQL against the named owner-local container returned:
+
+- `supabase_migrations.schema_migrations` is missing.
+- There are no tables in the `public` schema.
+- `auth.users` and `auth.identities` each contain zero rows.
+- `storage.buckets` and `storage.objects` each contain zero rows.
+
+The disposable Phase 5 container still has `supabase_migrations.schema_migrations` and the Phase 1–5 application tables. Earlier progress records show that the owner-local stack had previously been used successfully for Phase 1/2 synthetic tests. The present empty catalog is consistent with a reset and indicates that the old local synthetic application/auth/storage state is no longer present. Without a captured before-state or database backup, this read-only evidence cannot prove precisely what rows existed immediately before the incident or conclusively attribute the current state to one command. No restoration, reset, migration, or other database write was attempted in this investigation.
+
+The script defect is now identified: `scripts/test-phase5-gate-a.ps1` checked the dedicated target while inside `.tmp/phase5-local-replay-20261231`, then executed its optional `supabase db reset` after `Pop-Location`. When invoked from the repository root, the CLI selected the repository's `proposal-platform-phase1-local` config. The reset call is now inside `Push-Location $replayRoot`, with fresh CLI API/database URL checks and a fresh Docker project-label check immediately before it. `test-phase5-disposable.ps1` and `test-phase5-upgrade.ps1` also place reset calls inside that exact replay directory; fresh API/database URL and Docker project-label checks now precede each reset. All three reset scripts passed PowerShell syntax parsing and a static guard check showing every reset call is enclosed by the replay-root `Push-Location`/`Pop-Location`. No database reset was run to test the guard; the complete integration suite was not restarted per owner instruction.
+
+#### Remaining defects and release boundaries
+
+- The owner-local Supabase database is currently empty by the read-only evidence above. Restoring or rebuilding it needs owner direction; this handoff made no changes to it.
+- The earlier synthetic PDF was visually confirmed by the owner but exposed a pagination/footer defect. A renderer fix and fresh synthetic PDF validation are recorded in the PDF follow-up below; the earlier immutable artifact was left unchanged.
+- The approved frontend reference was not integrated and no browser review was run. This work did not implement the approved UI.
+- No live email adapter, verified sender, recipient allowlist, webhook or provider status exists. Mock acceptance must never be shown as a real message sent. A separate owner-approved provider integration is required.
+- No hosted migration, hosted database query, deployed smoke check or production Inngest signature validation was performed. Phase 3's real-Claude acceptance evidence also remains pending separate approval.
+- The full integration suite passed before the final Gate A wrapper safety correction; that wrapper was syntax-checked and reviewed statically, not exercised with a reset. No Phase 5 database changes followed the recorded integration run.
+
+**Recommended commit message:** `feat(phase5): add secure release delivery and operations recovery`
+
+All Phase 5 changes remain unstaged and uncommitted for owner review. No push, deploy, hosted migration, frontend implementation or Phase 6 work was performed.
+
+## Phase 5 PDF pagination and reset-guard follow-up (2026-12-31)
+
+The prior immutable synthetic PDF had six physical pages: two content pages followed by four footer-only pages. PDF.js operator inspection also found unmatched restore operators on the detached page-number pages, consistent with Poppler's reported “Restoring state when no valid states to pop”. The cause was fixed-position footer text still using PDFKit's line wrapper while positioned below the content pagination boundary; its automatic page break moved hash/page-number text to new pages and left the graphics-state restore on a different page.
+
+The renderer now emits both footer labels as fixed-position non-wrapping text without `width`, draws in the reserved bottom area by temporarily adjusting only the active page's bottom margin, and does not bracket footer output with manual `save`/`restore`. The approved snapshot validation, section content, canonical commercial formatting, artifact bytes/hash checks, deterministic object path and existing persisted artifacts were not changed. The old six-page artifact remains untouched.
+
+Fresh synthetic sample: `.tmp/phase5-approved-synthetic-footer-fixed-7c55fe179ede46478b7989587cf9ad46.pdf` (29,850 bytes; SHA-256 `909988d33e092fda4457467e760c9e9e8db6a701602cc1b0ee0a726716759f26`). It was rendered from the deterministic unit fixture; the displayed 64-character `b` snapshot marker is synthetic test data, distinct from the measured PDF file SHA-256 above. Direct PDF.js inspection found exactly two physical pages. Each has one snapshot hash footer and the correct `1 / 2` or `2 / 2` marker at the same bottom-band baseline (PDF.js text y=31.663), with balanced graphics operators (minimum depth 0 and final depth 0). Text extraction includes all proposal sections and the canonical USD 250.00 total. The PDF embeds its TrueType font program and `/ToUnicode` map. Chrome's PDF viewer visibly rendered both pages with legible embedded-font text and the hash/page-number footer at the bottom of each page. Poppler binaries are unavailable in this environment, so its warning was not directly re-run; the prior operator imbalance is absent in both pages and Chrome renders without that artifact.
+
+Focused checks:
+
+- `npm.cmd run test:phase4:unit` — **Passed, 6/6**, including the new exact-two-page/footer-location/graphics-balance/font-map regression.
+- `npm.cmd run test:phase5:reset-safety` — **Passed**. Mocked checks covered the matching disposable project, owner-local API/database mismatch, owner-local Docker label, CLI status failure, project config mismatch and non-loopback target. The mock reset callback ran only for the matching disposable case; no database command was executed.
+- PowerShell parser validation — **Passed** for the reset guard module, all three reset wrappers and the mocked reset-safety test.
+- The full Phase 1–5 integration suite was not rerun. No database, hosted service or real provider was contacted.
+
+The generated artifact is synthetic and intended for owner review. No existing immutable PDF artifact was replaced.

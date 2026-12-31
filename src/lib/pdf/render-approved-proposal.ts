@@ -12,7 +12,10 @@ const snapshotSchema = z.object({
   organization: z.object({ displayName: z.string().trim().min(1).max(160), branding: z.record(z.string(), z.unknown()) }),
   proposal: z.object({ id: z.string().uuid(), title: z.string().trim().min(1).max(180), versionId: z.string().uuid(), versionNo: z.number().int().positive(), revision: z.number().int().nonnegative() }),
   client: z.object({ companyName: z.string().trim().min(1).max(160), contactName: z.string().trim().min(1).max(120), industry: z.string().max(120) }),
-  recipient: z.object({ deliveryMode: z.literal("export_only"), email: z.null(), emailConfirmed: z.literal(false) }),
+  recipient: z.discriminatedUnion("deliveryMode", [
+    z.object({ deliveryMode: z.literal("export_only"), email: z.null(), emailConfirmed: z.literal(false) }),
+    z.object({ deliveryMode: z.literal("email"), email: z.string().email().max(254), emailConfirmed: z.literal(true) }),
+  ]),
   salesperson: z.object({ displayName: z.string().trim().min(1).max(120) }),
   facts: z.record(z.string(), z.unknown()),
   commercial: z.record(z.string(), z.unknown()),
@@ -103,11 +106,23 @@ export async function renderApprovedProposalPdf(input: unknown, approvedContentH
   const pages = doc.bufferedPageRange();
   for (let i = 0; i < pages.count; i++) {
     doc.switchToPage(pages.start + i);
-    const y = doc.page.height - 38;
-    doc.save().strokeColor("#d8e0e5").lineWidth(0.5).moveTo(55, y - 8).lineTo(doc.page.width - 55, y - 8).stroke();
-    doc.fillColor("#667480").font("Liberation").fontSize(7).text(`Approved snapshot SHA-256 ${approvedContentHash}`, 55, y, { width: 390, lineBreak: false });
-    doc.text(`${i + 1} / ${pages.count}`, doc.page.width - 85, y, { width: 30, align: "right", lineBreak: false });
-    doc.restore();
+    const page = doc.page;
+    const footerY = page.height - 38;
+    const originalBottomMargin = page.margins.bottom;
+    const snapshotLabel = `Approved snapshot SHA-256 ${approvedContentHash}`;
+    const pageLabel = `${i + 1} / ${pages.count}`;
+    try {
+      // Keep the footer in the reserved bottom area without allowing PDFKit's
+      // text wrapper to create a new page when the footer is below body maxY.
+      page.margins.bottom = 12;
+      doc.strokeColor("#d8e0e5").lineWidth(0.5).moveTo(55, footerY - 8).lineTo(page.width - 55, footerY - 8).stroke();
+      doc.fillColor("#667480").font("Liberation").fontSize(7);
+      doc.text(snapshotLabel, 55, footerY, { lineBreak: false });
+      const pageLabelWidth = doc.widthOfString(pageLabel);
+      doc.text(pageLabel, page.width - 55 - pageLabelWidth, footerY, { lineBreak: false });
+    } finally {
+      page.margins.bottom = originalBottomMargin;
+    }
   }
   doc.end();
   const output = await finished;

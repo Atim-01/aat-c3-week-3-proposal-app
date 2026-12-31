@@ -41,6 +41,8 @@ node_modules/
 .next/
 .next-phase3-validation/
 .next-phase4-validation/
+.next-phase5-validation/
+.next-phase5-integration/
 out/
 dist/
 build/

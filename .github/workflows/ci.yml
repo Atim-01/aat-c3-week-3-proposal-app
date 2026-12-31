@@ -17,4 +17,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run test:phase2:recovery
+      - run: npm run test:phase3:unit
+      - run: npm run test:phase4:unit
+      - run: npm run test:phase5:unit
       - run: npm run build

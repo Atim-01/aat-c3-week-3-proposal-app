@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
 import { PdfExportPanel } from "./pdf-export-panel";
+import { DeliveryPanel } from "./delivery-panel";
 import { RevisionButton } from "./revision-button";
 import type { ProposalSection } from "@/lib/db/database.types";
 
@@ -9,7 +10,7 @@ function record(value: unknown): Entry { return value && typeof value === "objec
 const labels: Record<string, string> = { executive_summary: "Executive summary", objectives: "Objectives", solution: "Solution", scope: "Scope", deliverables: "Deliverables", timeline: "Timeline", investment: "Investment", assumptions: "Assumptions", terms: "Terms", next_steps: "Next steps" };
 const order = Object.keys(labels);
 
-export function FrozenProposalView(props: { orgId: string; workspace: string; proposalId: string; versionId: string; versionNo: number; status: string; snapshot: unknown; snapshotHash: string; ownerId: string; currentUserId: string; history: unknown; canExport: boolean }) {
+export function FrozenProposalView(props: { orgId: string; workspace: string; proposalId: string; versionId: string; versionNo: number; status: string; snapshot: unknown; snapshotHash: string; ownerId: string; currentUserId: string; history: unknown; canExport: boolean; canResolveDelivery: boolean }) {
   const snapshot = record(props.snapshot);
   const client = record(snapshot.client);
   const salesperson = record(snapshot.salesperson);
@@ -29,8 +30,9 @@ export function FrozenProposalView(props: { orgId: string; workspace: string; pr
       return <article className="team-section" key={key}><h2>{labels[key]}</h2><p className="frozen-body">{section.body}</p></article>;
     })}
   </section><aside className="draft-sidebar">
-    {props.canExport && props.status === "approved" && <PdfExportPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} />}
-    {props.ownerId === props.currentUserId && ["approved", "changes_requested", "rejected"].includes(props.status) && <section className="team-section"><h2>Revision</h2><p>A new version carries forward proposal content and canonical commercial data. Uploaded sources require fresh verification.</p><RevisionButton orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} snapshotHash={props.snapshotHash} /></section>}
+    {props.canExport && ["approved", "released"].includes(props.status) && <PdfExportPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} />}
+    {props.canExport && ["approved", "released"].includes(props.status) && <DeliveryPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} canResolve={props.canResolveDelivery} />}
+    {props.ownerId === props.currentUserId && ["approved", "released", "changes_requested", "rejected"].includes(props.status) && <section className="team-section"><h2>Revision</h2><p>A new version carries forward proposal content and canonical commercial data. Uploaded sources require fresh verification. A new revision returns to independent approval.</p><RevisionButton orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} snapshotHash={props.snapshotHash} /></section>}
     {props.status === "in_review" && <section className="team-section"><h2>Review</h2><Link className="quiet-button" href={`/${props.workspace}/review/${props.proposalId}/${props.versionId}`}>Open review record</Link></section>}
     <section className="team-section"><h2>Version history</h2>{history.length ? history.map((item) => <div className="file-row" key={String(item.versionId)}><strong>Version {String(item.versionNo)}</strong><small>{String(item.status)} · revision {String(item.revision)}</small>{typeof item.snapshotHash === "string" && <small>SHA-256 {String(item.snapshotHash).slice(0, 16)}…</small>}</div>) : <p className="empty-state">No earlier submitted versions.</p>}</section>
   </aside></div>;
