@@ -41,13 +41,22 @@ export type MembershipRow = {
   updated_at: string;
 };
 
+export type OrganizationSettingsRow = {
+  org_id: string;
+  currency_default: string;
+  brand_name: string | null;
+  brand_color: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
       profiles: Table<ProfileRow>;
       organizations: Table<OrganizationRow>;
       memberships: Table<MembershipRow>;
-      organization_settings: Table<{ org_id: string; currency_default: string; created_at: string; updated_at: string }>;
+      organization_settings: Table<OrganizationSettingsRow>;
       invitations: Table<never>;
       audit_events: Table<{ id: string; org_id: string; actor_id: string | null; action: string; resource_type: string; resource_id: string | null; metadata: Record<string, unknown>; created_at: string }>;
       clients: Table<{ org_id: string; id: string; company_name: string; contact_name: string; contact_email: string; industry: string; created_by: string; archived_at: string | null; created_at: string; updated_at: string }>;
@@ -134,6 +143,11 @@ export type Database = {
       resolve_proposal_email_unknown: { Args: { p_org_id: string; p_proposal_id: string; p_operation_id: string; p_resolution: "accepted" | "no_effect"; p_provider_message_id: string | null; p_reason: string; p_confirmed: boolean }; Returns: Json };
       retry_proposal_email_delivery: { Args: { p_org_id: string; p_proposal_id: string; p_operation_id: string }; Returns: Json };
       get_phase5_operations_overview: { Args: { p_org_id: string }; Returns: Json };
+      get_dashboard_stats: { Args: { p_org_id: string }; Returns: Json };
+      get_workspace_settings: { Args: { p_org_id: string }; Returns: { org_id: string; currency_default: string; brand_name: string | null; brand_color: string | null; ai_enabled: boolean; ai_org_monthly_cap_usd: number; created_at: string; updated_at: string }[] };
+      update_workspace_settings: { Args: { p_org_id: string; p_currency_default?: string | null; p_brand_name?: string | null; p_brand_color?: string | null; p_ai_enabled?: boolean | null; p_ai_org_monthly_cap_usd?: number | null }; Returns: undefined };
+      list_audit_events: { Args: { p_org_id: string; p_date_from?: string | null; p_date_to?: string | null; p_actor_id?: string | null; p_resource_type?: string | null; p_limit?: number | null; p_offset?: number | null }; Returns: { id: string; actor_id: string | null; actor_name: string | null; actor_email: string | null; action: string; resource_type: string; resource_id: string | null; metadata: Json; created_at: string }[] };
+      get_audit_categories: { Args: { p_org_id: string }; Returns: { resource_type: string; event_count: number }[] };
       list_review_reassignment_candidates: { Args: { p_org_id: string; p_proposal_id: string }; Returns: { user_id: string; full_name: string; role: MembershipRole }[] };
     };
     Enums: { membership_role: MembershipRole; membership_status: MembershipStatus; proposal_status: ProposalStatus };
