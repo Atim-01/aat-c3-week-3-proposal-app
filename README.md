@@ -41,6 +41,14 @@ Inngest event bodies contain only generation operation IDs. The database stores 
 
 Hosted migrations have not been applied for Phase 3. Do not use `supabase migration up --remote`, `supabase db push`, deploy, or create paid resources from this checkout without explicit owner authorization. No email delivery is enabled by Phase 3.
 
+## Phase 4 local review and PDF validation
+
+Phase 4 adds independent review, immutable submitted versions, explicit revision creation, and a server-rendered private PDF artifact. The compact review and export controls use the existing interface. The PDF uses PDFKit 0.21.0 with the bundled Liberation Sans fonts; it is generated from the frozen snapshot and canonical pricing. Export does not send email or release a proposal to a client.
+
+Use `npm.cmd run build:phase4:local` for the optimized build with process-only settings after it verifies the owner-local Supabase target. `npm.cmd run test:phase4:unit` runs deterministic PDF validation. `npm.cmd run test:phase4:integration` uses only the dedicated disposable Supabase project `proposal-platform-phase3-replay-20261230` at `127.0.0.1:57141`; it verifies that identity before any writes and resets only that disposable stack. It performs Phase 1–4 replay and synthetic regression checks. Never point that destructive test command at the owner stack or a hosted project.
+
+See [the Phase 4 setup and validation runbook](docs/phase4-setup-and-validation.md) for the local approval flow, artifact recovery, migration fingerprints, and actual test evidence. Hosted Phase 3 and Phase 4 migrations still require separate review and owner approval.
+
 ## Validation commands
 
 ```powershell
@@ -48,6 +56,7 @@ npm.cmd run lint
 npm.cmd run typecheck
 npm.cmd run build:phase3:local
 npm.cmd run test:phase3:unit
+npm.cmd run test:phase4:unit
 npm.cmd run test:phase2:recovery
 git diff --check
 ```

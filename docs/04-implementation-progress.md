@@ -502,3 +502,58 @@ Deferred UI refinement belongs to the owner’s separately approved prototype. R
 
 **Recommended commit message:** `feat: add durable mock proposal generation and candidate editor`
 Final security review found that membership, ownership, revision and context were checked at worker claim/context load, but not repeated in the last RPC before an external provider request. Migration `20261230221000` now rechecks organization state, active membership, draft owner/epoch/version/revision and the context fingerprint under the established organization/member → proposal → version → operation lock order immediately before recording `provider_started_at`. On mismatch it marks the operation stale, releases a pre-provider reservation, writes a sanitized audit event, and returns false. The clean disposable integration regression revokes membership after context load but before this marker and verifies stale state with no provider-start timestamp. No new migration version was added; the reviewed 221000 fingerprint above reflects this correction. The root owner database was not repaired or reset.
+
+## Phase 4 - independent approval and immutable PDF (2026-12-31)
+
+**Status: local implementation complete; core automated validation passed; full acceptance remains pending the specific fault-injection and HTTP/runtime evidence listed below.** Owner browser review is deferred to the approved prototype. Hosted migration/application, deployed Inngest signature evidence, and real Claude acceptance remain not run. Phase 5 and delivery were not started.
+
+### Implemented
+
+- Added five ordered, additive migrations for review statuses and immutable snapshots, reviewer/decision/revision history, the shared durable PDF export operation, guarded export/artifact RPCs, private bucket configuration, bounded history, and generation-candidate lifecycle guards. The prior 11 Phase 1-3 migration files were checked against their established SHA-256 baseline by the disposable replay guard and were unchanged.
+- Submission freezes database-saved content only. Database readiness, current lease/fence/revision/owner epoch, membership, client/contact, canonical commercial data, sources and independent reviewer eligibility are checked transactionally. The canonical frozen envelope is serialized and hashed in PostgreSQL; reviewers cannot decide their own or contributed versions. Decisions are append-only and one concurrent reviewer wins. Revision creates a new current draft while retaining prior snapshot, decision and contribution lineage.
+- Reused the Phase 3 operation/outbox/claim infrastructure for `proposal/pdf-export.requested`; event payloads carry only the operation ID. Export and download each recheck current approval/version/access. PDF bytes are reserved, uploaded privately without overwrite, fetched and digest-checked before ready settlement. A controlled retryable renderer failure and explicit one-time retry were exercised. Export keeps business status approved and is not delivery.
+- Added a server-only PDFKit renderer with pinned `pdfkit@0.21.0`, bundled Liberation Sans and its license, a deterministic `proposal-template-v1`, canonical fixed/range/TBD pricing and separate snapshot/PDF-byte hashes. Added minimal existing-workflow submission, review, history/revision, export and download controls without replacing the interface design.
+- Revision cloning retains the frozen client snapshot, accepted narrative, commercial facts and proposal contributor lineage. Source paths/content are intentionally not cloned into a new version; frozen source evidence must be reattached to the new draft. This avoids extending existing path-bound file authorization to another version.
+
+### Migration fingerprints
+
+| Version | File | SHA-256 |
+| --- | --- | --- |
+| 20261230230000 | `20261230230000_phase4_review_statuses.sql` | `E6028D7A55FBA2DB93445E130F21FBC78E363AAB3F3AB615117C6790A5F9A109` |
+| 20261230231000 | `20261230231000_phase4_approval_snapshots.sql` | `A192813385620D9959E61FA4FF17C40D26EBFCB1028A9A21430CB6A2FF90FBB4` |
+| 20261230232000 | `20261230232000_phase4_pdf_operation_schema.sql` | `A1EE84F5903C16FE5AD82B4BDF2170CF2AE59DEEDE477E9FE0EF4E7482C5078F` |
+| 20261230233000 | `20261230233000_phase4_pdf_export_workflow.sql` | `0C6D26ABF30E7FF5D99F6182878D8D40A46B186C8362A89DF70449FDCEF121E3` |
+| 20261230234000 | `20261230234000_phase4_candidate_and_history_guards.sql` | `549B649C9515C2A9A6669FAFAFA17150AC23AF8F15CF4D422961D43E18EB6645` |
+
+The final claim RPC uses explicit table qualifiers because its `RETURNS TABLE` output fields overlap table column names. It is granted only to `service_role`; this correction is in new migration `232000` and was replayed from clean state. The remaining setup, route, schema, worker and security details are in [`phase4-setup-and-validation.md`](phase4-setup-and-validation.md).
+
+### Actual validation evidence
+
+| Command/check | Result | Evidence and limits |
+| --- | --- | --- |
+| `npm.cmd run test:phase4:integration` | **Passed** | Verified disposable Supabase project `proposal-platform-phase3-replay-20261230`, API `http://127.0.0.1:57141`. First replayed 11 Phase 1-3 migrations and ran the existing Phase 1/2/3 synthetic suites. Phase 2 E15-E22/E24 and private file lifecycle passed; Phase 3 generation, lease expiry, budgets and candidate suite passed. Aggregate populated Phase 3 row counts were unchanged after upgrade. The harness then reset only that exact disposable project, replayed all 16 Phase 1-4 versions with none pending, and passed Phase 4 synthetic approval/PDF assertions: readiness, independent reviewer and denied-role checks, stale work on freeze, immutable hash/direct-write denial, one-winner decision race and replay, revision lineage, reviewer reassignment, cross-tenant denial, PDF idempotency, controlled retry/outbox replay, private artifact/hash verification, authorized download audit, bucket restrictions and history. No owner stack or hosted project was reset or queried. |
+| `npm.cmd run test:phase4:unit` | **Passed, 4/4** | `pdfjs-dist` parsed generated bytes; deterministic output, canonical pricing and truthful tax text, Unicode/long pagination, exclusion of internal data, and malformed frozen input checks passed. No desktop PDF viewer was launched. |
+| `npm.cmd run test:phase3:unit` | **Passed, 14/14** | Generation/provider/schema/regression suite; synthetic mock only. |
+| `npm.cmd run test:phase2:recovery` | **Passed, 9/9** | Recovery, takeover, revision conflict, membership-revocation and invitation-origin tests. |
+| `npm.cmd run lint` | **Passed** | ESLint; generated `.next-phase4-validation` output is excluded. |
+| `npm.cmd run typecheck` | **Passed** | `tsc --noEmit`. |
+| `npm.cmd run build:phase4:local` | **Passed** | Next.js 16.5.2 optimized build and route generation, including review, submission, revision, PDF, and Inngest routes. Script verified `proposal-platform-phase1-local` at `127.0.0.1:55431`, used process-only mock/local settings and isolated `.next-phase4-validation`; `.env.local` was not changed. |
+| `git diff --check` | **Passed** | No whitespace errors; only Git's expected LF-to-CRLF notices. |
+
+After the successful run, the disposable stack was stopped only after rechecking project ID `proposal-platform-phase3-replay-20261230` and API `127.0.0.1:57141`. The cleanup path is now in the test wrapper and its PowerShell syntax was validated. The isolated production build directory was removed after the build; the requested synthetic sample was kept.
+
+The integration run also saved a synthetic 36,460-byte PDF at `.tmp/phase4-approved-synthetic-308a40dfe76a4b4a8d9a15cf30044c37.pdf` (ignored). Unit tests parsed generated PDFs with the local `pdfjs-dist` parser; integration compared uploaded/downloaded bytes with the persisted PDF SHA-256, distinct from the frozen snapshot hash. The sample contains synthetic data only. A changed-file scan for common Anthropic/Supabase secrets, JWTs and private-key blocks found no matches; private environment files and ignored `.tmp` artifacts were excluded.
+
+### Pending evidence and boundaries
+
+- No Phase 4 authenticated browser run was made. The owner has deferred UI review until the approved standalone prototype is integrated. The local manual workflow is documented in the runbook.
+- No hosted migration history/catalog queries, migrations, storage writes or hosted smoke requests were run. Hosted Phase 3 is also still pending; future hosted work must verify and review Phase 3 plus Phase 4 fingerprints and the exact pending set, in order, before separately approved application.
+- No real Claude call, external email, Inngest Cloud event, production Inngest signature verification or deployment was performed. PDF parser validation ran locally; an external PDF viewer was not launched.
+- The automated suite exercises a retryable renderer failure and explicit retry, but does not inject a process crash or database failure in the upload-to-settlement window, corrupt a stored artifact, or exercise live Next.js HTTP download and revocation behavior. These remain focused test/review items, alongside browser and hosted checks; passing local RPC integration is not evidence for those external runtime paths.
+- Initial verification surfaced and corrected the ambiguous SQL reference in the claim RPC and two harness working-directory assertions. The final clean-replay and integration result above is from the corrected code, not those failing attempts.
+
+For Phase 5, any future delivery intent must bind to this exact current approved artifact and frozen recipient/message snapshot, create a durable one-time send intent, and reconcile unknown outcomes. Export remains distinct from delivery. No Phase 5 implementation was started.
+
+All Phase 4 changes remain unstaged and uncommitted for owner review. No hosted migration, stage, commit, push, deploy, real Claude request or email send was performed.
+
+**Recommended commit message:** `feat(phase4): implement independent approval and immutable PDF export`

@@ -9,6 +9,7 @@
     "dev": "next dev",
     "dev:phase3:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-phase3-local.ps1",
     "build:phase3:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-phase3-local.ps1",
+    "build:phase4:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-phase4-local.ps1",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -17,8 +18,10 @@
     "test:phase2": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase2.ps1",
     "test:phase2:recovery": "node --test tests/unit/phase2-recovery.test.mjs",
     "test:phase3:unit": "node --conditions=react-server --import tsx --test tests/unit/phase3-generation.test.ts",
+    "test:phase4:unit": "node --conditions=react-server --import tsx --test tests/unit/phase4-pdf.test.ts",
     "test:phase3:hosted-parser": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/unit/phase3-hosted-migration-parser.test.ps1",
     "test:phase3:integration": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase3-disposable.ps1",
+    "test:phase4:integration": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase4-disposable.ps1",
     "inngest:dev": "inngest-cli dev --no-discovery --sdk-url http://127.0.0.1:3001/api/inngest --port 8288"
   },
   "dependencies": {
@@ -29,6 +32,7 @@
     "mammoth": "1.13.1",
     "next": "16.5.2",
     "pdfjs-dist": "6.5.438",
+    "pdfkit": "0.21.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "0.0.1",
@@ -37,6 +41,7 @@
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "22.19.3",
+    "@types/pdfkit": "0.13.9",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "eslint": "9.39.2",

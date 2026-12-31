@@ -16,7 +16,7 @@ export async function dispatchOutboxBatch() {
   const outcomes = { sent: 0, failed: 0 };
   for (const record of data ?? []) {
     try {
-      await inngest.send({ id: record.claim_id, name: "proposal/generation.requested", data: { operationId: record.operation_id } });
+      await inngest.send({ id: record.claim_id, name: record.event_kind, data: { operationId: record.operation_id } });
       const { error: finishError } = await admin.rpc("finish_generation_outbox", { p_outbox_id: record.outbox_id, p_claim_id: record.claim_id, p_sent: true });
       if (finishError) throw new Error("Outbox receipt could not be recorded.");
       outcomes.sent += 1;
