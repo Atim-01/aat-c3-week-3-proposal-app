@@ -84,8 +84,8 @@ export function DeliveryPanel(props: { orgId: string; proposalId: string; versio
 
   const latest = preview?.latestDelivery;
   const pending = latest?.status === "queued" || latest?.status === "sending";
-  return <section className="team-section" aria-labelledby="delivery-heading">
-    <h2 id="delivery-heading">Release and delivery</h2>
+  return <div aria-labelledby="delivery-heading">
+    <h3 id="delivery-heading">Release and delivery</h3>
     <p><strong>Proposal:</strong> {preview?.proposalStatus ?? "Checking…"}{preview && !preview.current ? " · this version is no longer current" : ""}</p>
     {latest && <p><strong>Latest operation:</strong> {latest.channel} · {latest.status}{latest.synthetic ? " · synthetic provider" : ""}{latest.errorCode ? ` · ${latest.errorCode}` : ""}</p>}
     {latest?.operationId && <p className="form-hint">Reference <code>{latest.operationId}</code></p>}
@@ -120,5 +120,5 @@ export function DeliveryPanel(props: { orgId: string; proposalId: string; versio
 
     {preview?.history?.length ? <details><summary>Delivery history</summary>{preview.history.map((item) => <div className="file-row" key={item.operationId}><strong>{item.channel} · {item.status}</strong><small>{item.createdAt}</small>{item.reason && <small>{item.reason}</small>}{item.operationId && <small>Reference {item.operationId}</small>}</div>)}</details> : null}
     <p className="form-hint" role="status">{message}</p>
-  </section>;
+  </div>;
 }

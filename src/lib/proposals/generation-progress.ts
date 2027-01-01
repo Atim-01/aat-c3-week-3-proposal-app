@@ -38,14 +38,44 @@ export function generationProgressMessage(status: string | undefined): string {
   return "Generating your proposal";
 }
 
+const UNCHANGED = "Saved intake was not changed.";
+
 export function generationFailureMessage(operation: GenerationOperationView | undefined): string {
   const code = operation?.last_error_code ?? "";
-  if (operation?.status === "unknown") return "The generation result could not be confirmed. Saved intake was not changed. Check the status before trying again.";
-  if (operation?.status === "stale") return "This generation result is no longer current. Saved intake was not changed.";
-  if (code === "budget_exhausted" || code === "provider_not_configured") return "Generation is unavailable with the current provider configuration. Saved intake was not changed.";
-  if (code === "context_unavailable") return "The saved intake could not be loaded for generation. Saved intake was not changed.";
-  if (code === "provider_malformed_json" || code === "provider_schema_invalid" || code === "provider_section_mismatch" || code === "provider_duplicate_sections" || code === "provider_unauthorized_source" || code === "provider_empty_response") return "The generated proposal did not match the required structure. Saved intake was not changed.";
-  return "Generation failed. Saved intake was not changed.";
+  if (operation?.status === "unknown") {
+    if (code === "usage_exceeded_reserved_budget") return `Claude used more than the reserved generation budget, so the result could not be confirmed. ${UNCHANGED} Check the status before trying again.`;
+    if (code === "output_truncated" || code === "provider_incomplete") return `Claude stopped before a complete proposal was returned, so the result could not be confirmed. ${UNCHANGED} Check the status before trying again.`;
+    return `The generation result could not be confirmed. ${UNCHANGED} Check the status before trying again.`;
+  }
+  if (operation?.status === "stale" || code === "authorization_or_context_changed" || code === "authorization_or_context_changed_before_provider" || code === "draft_changed_by_candidate_acceptance" || code === "proposal_submitted") {
+    return `This generation result is no longer current because the draft, access, or proposal status changed. ${UNCHANGED}`;
+  }
+  if (code === "input_limit_exceeded") return `This proposal is too large for the configured generation input limit. ${UNCHANGED} Shorten the intake, current proposal text, or supporting documents, then try again.`;
+  if (code === "budget_exhausted") return `The configured AI budget is unavailable or exhausted. ${UNCHANGED}`;
+  if (code === "provider_not_configured" || code === "pricing_not_configured" || code === "provider_mode_mismatch") return `Generation is unavailable because the AI provider is not configured correctly. ${UNCHANGED}`;
+  if (code === "context_unavailable") return `The saved intake could not be loaded for generation. ${UNCHANGED}`;
+  if (code === "provider_refused") return `Claude refused this generation request. ${UNCHANGED}`;
+  if (code.startsWith("provider_rejected") || code === "mock_rejected") return `The AI provider rejected this generation request. ${UNCHANGED}`;
+  if (code === "provider_malformed_json" || code === "provider_schema_invalid" || code === "provider_section_mismatch" || code === "provider_duplicate_sections" || code === "provider_unauthorized_source" || code === "provider_empty_response") {
+    return `The generated proposal did not match the required structure. ${UNCHANGED}`;
+  }
+  if (code === "generation_step_failed" || code === "candidate_receipt_unconfirmed" || code === "provider_call_guard_denied") {
+    return `Generation stopped before a proposal candidate could be saved. ${UNCHANGED}`;
+  }
+  return `Generation failed. ${UNCHANGED}`;
+}
+
+export function generationQueueErrorMessage(code: string | undefined, message = ""): string {
+  if (code === "42501") return "Generation requires the current assigned owner and editing lease.";
+  if (code === "40001") return "The saved draft revision changed. Refresh before generating.";
+  if (code === "53300") return "The workspace generation concurrency limit has been reached. Wait for the current generation to finish.";
+  if (code === "P0001") return "The configured AI budget is unavailable or exhausted.";
+  if (code === "22001" || message.includes("generation context exceeds configured limit")) return "This proposal is too large to generate. Shorten the intake or supporting documents, then try again.";
+  if (code === "23505") return "This generation request was already used with different draft content. Refresh and try again.";
+  if (code === "55000") return "Generation is turned off or unavailable for this workspace.";
+  if (code === "22023" && message.includes("meaningful intake")) return "Add meaningful intake or supporting evidence before generating.";
+  if (code === "22023") return "Check the generation scope and saved intake, then try again.";
+  return "Generation could not be queued for this draft.";
 }
 
 export function latestFullGeneration(operations: GenerationOperationView[]): GenerationOperationView | undefined {

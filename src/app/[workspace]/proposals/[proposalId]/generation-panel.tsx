@@ -6,6 +6,7 @@ import { candidatePresentation, changedSectionBodies } from "@/lib/proposals/edi
 import { termsStatus, timelineStatus } from "@/lib/intake/status";
 import { generationFailureMessage, generationProgressMessage, isGenerationBusy } from "@/lib/proposals/generation-progress";
 import { editorSourcesPanel, type EvidenceSource, type SourceFile } from "@/lib/files/sources";
+import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
 
 type Lease = { token: string; instanceId: string; fence: number; ownerEpoch: number; revision: number } | null;
 type Candidate = { id: string; kind: string; section_key: string | null; state: string; document: ProposalDocument; gaps: { field: string; kind: string; severity: string; message: string }[]; warnings: string[]; base_revision: number; created_at: string; model_id: string | null; input_tokens: number | null; output_tokens: number | null; evidence_sources?: EvidenceSource[] | null };
@@ -161,7 +162,7 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
   const unresolvedUnknown = operations.some((operation) => operation.status === "unknown");
   const blocked = props.disabled || !props.leaseActive || !props.lease;
   const selectedCanonical = canonicalKeys.has(sectionKey);
-  const selectedBody = dirtySections[sectionKey] ?? currentSections.get(sectionKey) ?? "";
+  const selectedBody = dirtySections[sectionKey] ?? currentSections.get(sectionKey) ?? (sectionKey === "timeline" ? String(props.intake?.proposed_timeline ?? "") : sectionKey === "investment" ? formatCanonicalCommercial(props.commercial ?? {}, String(props.intake?.estimated_pricing ?? "")) : "");
   const sectionStatus = (key: string) => {
     if (key === "timeline") return timelineStatus(String(props.intake?.proposed_timeline ?? currentSections.get("timeline") ?? ""));
     if (key === "investment") return timelineStatus(String(props.intake?.estimated_pricing ?? ""));
@@ -170,54 +171,59 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
   };
   const pendingCandidate = candidates.find((candidate) => candidate.state === "pending" || candidate.state === "stale");
   const sourceDocuments = editorSourcesPanel(props.files ?? [], candidates);
+  const hasSections = navOrder.some((key) => Boolean(currentSections.get(key)?.trim()));
+  const candidateForSection = pendingCandidate && (pendingCandidate.kind === "generate_full" || pendingCandidate.section_key === sectionKey);
+  const candidateBody = pendingCandidate?.document.sections.find((section) => section.key === sectionKey)?.body ?? "";
+  const sectionReady = (key: string) => {
+    if (canonicalKeys.has(key)) return sectionStatus(key) === "Confirmed" || Boolean(currentSections.get(key)?.trim());
+    return Boolean(currentSections.get(key)?.trim()) || pendingCandidate?.kind === "generate_full";
+  };
   return <section className="editor-workspace" aria-labelledby="generation-title">
     <h2 id="generation-title" className="sr-only">Proposal editor</h2>
     {status ? <p className="form-hint" role="status" aria-live="polite">{status}</p> : null}
     {conflict && <div className="recovery-callout"><strong>Verification needed</strong><p>{conflict}</p><button type="button" className="quiet-button" onClick={() => void verifyAndRetry()}>Verify revision and retry</button><button type="button" className="quiet-button" onClick={copyUnsaved}>Copy unsaved section text</button><pre>{conflict.startsWith("{") ? conflict : ""}</pre></div>}
-    {busy && <p className="status-banner" role="status">{generationProgressMessage(operations.find((operation) => isGenerationBusy(operation.status))?.status)}</p>}
-    {(operations[0]?.status === "failed" || operations[0]?.status === "unknown" || operations[0]?.status === "stale") && <p className="status-banner is-error">{generationFailureMessage(operations[0])}</p>}
-    <div className="editor-columns">
-      <nav className="editor-nav" aria-label="Proposal sections">
-        <strong>Proposal sections</strong>
-        <label className="mobile-section-select">Section<select value={sectionKey} onChange={(event) => setSectionKey(event.target.value)}>{navOrder.map((key) => <option key={key} value={key}>{sectionLabels[key]}</option>)}</select></label>
-        <div className="editor-nav-list">{navOrder.map((key) => <button key={key} type="button" className={sectionKey === key ? "is-active" : ""} onClick={() => setSectionKey(key)}><span>{sectionLabels[key]}</span><span className={canonicalKeys.has(key) && sectionStatus(key) !== "Confirmed" ? "is-neutral-status" : ""}>{sectionStatus(key)}</span></button>)}</div>
-      </nav>
-      <div className="editor-main">
-        <div className="editor-main-head">
-          <div><p className="form-hint">{selectedCanonical ? `${sectionStatus(sectionKey)} intake section` : "Editable narrative"}</p><h2>{sectionLabels[sectionKey]}</h2></div>
-          <div className="inline-actions">
-            <button type="button" className="quiet-button" disabled={blocked || busy || unresolvedUnknown || Object.keys(dirtySections).length > 0} onClick={() => void generate("generate_full")}>Generate full proposal</button>
-            <button type="button" className="primary-button" disabled={blocked || busy || unresolvedUnknown || selectedCanonical || Object.keys(dirtySections).length > 0} onClick={() => void generate("regenerate_section")}>Regenerate section</button>
+    {busy && <div className="demo-alert info" role="status">{generationProgressMessage(operations.find((operation) => isGenerationBusy(operation.status))?.status)}</div>}
+    {(operations[0]?.status === "failed" || operations[0]?.status === "unknown" || operations[0]?.status === "stale") && <div className="demo-alert error">{generationFailureMessage(operations[0])}</div>}
+    <div className="editorgrid">
+      <section className="demo-panel">
+        <h3>Proposal sections</h3>
+        <div className="section-list">{navOrder.map((key) => <button key={key} type="button" className={sectionKey === key ? "active" : ""} onClick={() => setSectionKey(key)}><span>{sectionLabels[key]}</span><span className={`dot${sectionReady(key) ? " ready" : ""}`} /></button>)}</div>
+      </section>
+      <section className="demo-panel editor-main">
+        <div className="demo-between">
+          <div><span className="labeltop">{selectedCanonical ? "Verified intake values" : "Proposal section"}</span><h2 style={{ fontSize: 20, margin: 0 }}>{sectionLabels[sectionKey]}</h2></div>
+          <div className="editor-toolbar">
+            <button type="button" className="primary-button" disabled={blocked || busy || unresolvedUnknown || selectedCanonical || Object.keys(dirtySections).length > 0 || Boolean(pendingCandidate)} onClick={() => void generate("regenerate_section")}>Regenerate section</button>
+            <button type="button" className="quiet-button" disabled={blocked || busy || unresolvedUnknown || Object.keys(dirtySections).length > 0 || Boolean(pendingCandidate)} onClick={() => void generate("generate_full")}>Generate full proposal</button>
           </div>
         </div>
-        <label>Optional writing guidance<textarea rows={2} maxLength={2000} value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Describe the tone or improvements you would like." /></label>
-        {pendingCandidate ? <CandidateReview candidate={pendingCandidate} revision={props.revision} sectionKey={sectionKey} currentSections={currentSections} blocked={blocked} dirty={Object.keys(dirtySections).length > 0} onAccept={() => void accept(pendingCandidate)} onDiscard={() => void discard(pendingCandidate)} /> : null}
-        {selectedCanonical ? <div className="canonical-panel"><p><button type="button" className="text-action is-primary" onClick={props.onOpenIntake}>Edit in intake →</button></p><pre>{selectedBody || "Complete intake to fill this section."}</pre></div> : <label className="generation-section">{sectionLabels[sectionKey]}<textarea rows={12} maxLength={8000} disabled={blocked} value={selectedBody} onChange={(event) => editSection(sectionKey as NarrativeSectionKey, event.target.value)} /><small>{dirtySections[sectionKey] !== undefined ? "Unsaved section edit" : currentSections.has(sectionKey) ? "Saved narrative" : "Not generated"}</small></label>}
-      </div>
-      <aside className="editor-context">
-        <div className="context-block">
-          <strong>Sources and gaps</strong>
-          {sourceDocuments.length ? sourceDocuments.map((file) => <div className="file-row source-file-row" key={file.id}><strong>{file.name}</strong><small>Included supporting document</small></div>) : <p className="empty-state">No supporting documents included.</p>}
-        </div>
-        <div className="context-block">
-          {(pendingCandidate?.gaps ?? props.gaps ?? []).length ? <div className="status-banner is-warn"><strong>Information gaps</strong><ul>{(pendingCandidate?.gaps ?? props.gaps ?? []).map((gap, index) => <li key={index}>{gap.message}</li>)}</ul></div> : null}
-        </div>
-        <div className="context-block">
-          <strong>Generation activity</strong>
-          {operations.length ? operations.slice(0, 6).map((operation) => <div className="file-row" key={operation.id}><strong>{operation.kind === "generate_full" ? "Full proposal" : `Section: ${sectionLabels[operation.section_key ?? ""] ?? operation.section_key}`}</strong><small>{operation.status} · {operation.provider_mode === "mock" ? "Mock preview" : operation.provider_mode}</small></div>) : <p className="empty-state">No generation activity yet.</p>}
-        </div>
+        {!hasSections && !pendingCandidate && !selectedCanonical ? <div className="demo-empty" style={{ marginTop: 18 }}><p>Generate a proposal from your completed intake.</p><button type="button" className="primary-button" disabled={blocked || busy || unresolvedUnknown} onClick={() => void generate("generate_full")}>Generate proposal</button></div> : <>
+          {selectedBody || selectedCanonical ? <div className="demo-field"><label htmlFor="editor-body">{candidateForSection ? "Current saved section" : sectionLabels[sectionKey]}</label><textarea id="editor-body" rows={10} maxLength={8000} readOnly={blocked || selectedCanonical || Boolean(pendingCandidate)} value={selectedBody} onChange={(event) => { if (!selectedCanonical) editSection(sectionKey as NarrativeSectionKey, event.target.value); }} />{selectedCanonical ? <p className="tiny muted" style={{ marginTop: 8 }}>This section uses intake values. <button type="button" className="demo-link" onClick={props.onOpenIntake}>Edit in intake →</button></p> : null}</div> : null}
+          {candidateForSection && pendingCandidate ? <CandidateReview candidate={pendingCandidate} revision={props.revision} sectionKey={sectionKey} candidateBody={candidateBody} blocked={blocked} dirty={Object.keys(dirtySections).length > 0} onAccept={() => void accept(pendingCandidate)} onDiscard={() => void discard(pendingCandidate)} /> : null}
+          {pendingCandidate && !candidateForSection ? <div className="demo-alert info">A candidate is waiting for review in another section.</div> : null}
+          {!pendingCandidate && !blocked && !selectedCanonical && hasSections ? <><div className="demo-field"><label htmlFor="instruction">Optional editorial instruction</label><textarea id="instruction" rows={2} maxLength={2000} value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="e.g. Make this more concise and emphasize measurable outcomes" /></div><div className="demo-between" style={{ marginTop: 9 }}><span className="tiny muted">{dirtySections[sectionKey] !== undefined ? "Unsaved section changes." : "Changes are saved automatically."}</span></div></> : null}
+        </>}
+      </section>
+      <aside className="demo-panel sources editor-context">
+        <h3>Sources and gaps</h3>
+        {sourceDocuments.length ? sourceDocuments.map((file) => <div className="source-row" key={file.id}><strong>{file.name}</strong><div className="tiny muted">{pendingCandidate || hasSections ? "Generation source" : "Included supporting document"}</div></div>) : <div className="demo-empty tiny" style={{ padding: 13 }}>No supporting documents included.</div>}
+        {(pendingCandidate?.gaps ?? props.gaps ?? []).length ? <div className="demo-alert" style={{ padding: 9 }}><div><strong>Information gaps</strong>{(pendingCandidate?.gaps ?? props.gaps ?? []).map((gap, index) => <div key={index}>{gap.message}</div>)}</div></div> : null}
+        {String(props.intake?.estimated_pricing ?? "").toLowerCase().includes("tbd") || String(props.commercial?.kind ?? "") === "tbd" ? <div className="demo-alert" style={{ padding: 9 }}>Pricing remains TBD.</div> : null}
+        <h3 style={{ marginTop: 20 }}>Generation activity</h3>
+        {operations.length ? operations.slice(0, 4).map((operation) => <div className="source-row" key={operation.id}><strong>{operation.kind === "generate_full" ? "Full proposal" : `Section: ${sectionLabels[operation.section_key ?? ""] ?? operation.section_key}`}</strong><div className="tiny muted">{operation.provider_mode === "mock" ? "Mock preview" : operation.provider_mode}</div><span className={`demo-badge ${operation.status === "succeeded" || operation.status === "accepted" ? "green" : operation.status === "failed" || operation.status === "unknown" ? "red" : ""}`}>{operation.status}</span></div>) : <div className="demo-empty tiny" style={{ padding: 13 }}>No generation activity yet.</div>}
       </aside>
     </div>
   </section>;
 }
 
-function CandidateReview(props: { candidate: Candidate; revision: number; sectionKey: string; currentSections: Map<string, string>; blocked: boolean; dirty: boolean; onAccept: () => void; onDiscard: () => void }) {
+function CandidateReview(props: { candidate: Candidate; revision: number; sectionKey: string; candidateBody: string; blocked: boolean; dirty: boolean; onAccept: () => void; onDiscard: () => void }) {
   const presentation = candidatePresentation(props.candidate.state, props.candidate.base_revision, props.revision);
-  return <article className="candidate-card"><header><strong>{props.candidate.kind === "generate_full" ? "Full proposal candidate" : `Candidate: ${sectionLabels[props.candidate.section_key ?? ""] ?? props.candidate.section_key}`}</strong><small>{presentation.label}</small></header>
-    {props.candidate.document.sections.filter((section) => props.candidate.kind === "generate_full" || section.key === props.candidate.section_key || section.key === props.sectionKey).map((section) => <div className="candidate-section" key={section.key}><strong>{sectionLabels[section.key] ?? section.key}</strong><p><span className="form-hint">Current saved content:</span><br />{props.currentSections.get(section.key) || "(empty)"}</p><p><span className="form-hint">Candidate:</span><br />{section.body}</p></div>)}
-    {props.candidate.gaps.length > 0 && <div><strong>Information gaps</strong><ul>{props.candidate.gaps.map((gap, index) => <li key={`${gap.field}-${index}`}>{gap.message}</li>)}</ul></div>}
-    {props.candidate.model_id === "mock-proposal-v1" && <small>Mock preview</small>}
-    {presentation.explanation && <p className="form-hint">{presentation.explanation}</p>}
-    <div className="inline-actions">{presentation.actionable && <button type="button" className="primary-button" disabled={props.blocked || props.dirty} onClick={props.onAccept}>Accept candidate</button>}{presentation.canDiscard && <button type="button" className="quiet-button" onClick={props.onDiscard}>Discard candidate</button>}</div>
-  </article>;
+  return <div className="candidate">
+    <div className="demo-between"><h3 style={{ margin: 0 }}>{props.candidate.kind === "generate_full" ? "Generated candidate" : "Regenerated candidate"}</h3><span className="demo-badge">For review</span></div>
+    <textarea aria-label="Generated candidate section" rows={10} readOnly style={{ marginTop: 10 }} value={props.candidateBody} />
+    {props.candidate.model_id === "mock-proposal-v1" ? <small>Mock preview</small> : null}
+    {presentation.explanation ? <p className="form-hint">{presentation.explanation}</p> : null}
+    {presentation.label ? <p className="tiny muted">{presentation.label}</p> : null}
+    <div className="demo-actions">{presentation.canDiscard ? <button type="button" className="quiet-button" onClick={props.onDiscard}>Discard</button> : null}{presentation.actionable ? <button type="button" className="primary-button" disabled={props.blocked || props.dirty} onClick={props.onAccept}>{props.candidate.kind === "generate_full" ? "Accept generated proposal" : "Accept section"}</button> : null}</div>
+  </div>;
 }

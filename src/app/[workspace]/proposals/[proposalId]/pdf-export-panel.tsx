@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { DemoIcon } from "./demo-icons";
 
 type ExportState = { status: string; operationId?: string; retryable?: boolean; errorCode?: string | null; current?: boolean; artifact?: { id: string; status: string; byteSize: number } | null };
 export function PdfExportPanel(props: { orgId: string; proposalId: string; versionId: string }) {
@@ -34,13 +35,15 @@ export function PdfExportPanel(props: { orgId: string; proposalId: string; versi
       setResult(data as ExportState); window.dispatchEvent(new Event("proposal-pdf-status")); setMessage("Retry was recorded.");
     } finally { setBusy(false); }
   }
-  return <section className="team-section" aria-labelledby="pdf-export-heading">
-    <h2 id="pdf-export-heading">Approved PDF</h2>
-    <p><strong>Status:</strong> {result.status === "loading" ? "Checking…" : result.status}{result.errorCode ? ` · ${result.errorCode}` : ""}</p>
+  return <div aria-labelledby="pdf-export-heading">
+    <p className="tiny muted" id="pdf-export-heading">PDF status: {result.status === "loading" ? "Checking…" : result.status}{result.errorCode ? ` · ${result.errorCode}` : ""}</p>
     {result.operationId && <p className="form-hint">Export reference: <code>{result.operationId}</code></p>}
-    {result.artifact?.status === "ready" && result.artifact.id && <p><a className="primary-button link-button" href={`${endpoint}/${result.artifact.id}`}>Download approved PDF</a> <small>{(result.artifact.byteSize / 1024).toFixed(0)} KB</small></p>}
-    {result.status === "not_requested" && <button type="button" className="primary-button" disabled={busy || result.current === false} onClick={() => void start()}>{busy ? "Queueing…" : "Create approved PDF"}</button>}
-    {(result.status === "failed" || result.status === "unknown") && result.retryable && <button type="button" className="quiet-button" disabled={busy} onClick={() => void retry()}>{busy ? "Retrying…" : "Retry safe PDF operation"}</button>}
+    <div className="demo-actions stack">
+      {result.artifact?.status === "ready" && result.artifact.id ? <a className="primary-button link-button" href={`${endpoint}/${result.artifact.id}`}><DemoIcon name="download" /> Download PDF</a> : null}
+      {result.status === "not_requested" ? <button type="button" className="primary-button" disabled={busy || result.current === false} onClick={() => void start()}><DemoIcon name="download" /> {busy ? "Queueing…" : "Download PDF"}</button> : null}
+      {(result.status === "failed" || result.status === "unknown") && result.retryable ? <button type="button" className="quiet-button" disabled={busy} onClick={() => void retry()}>{busy ? "Retrying…" : "Retry safe PDF operation"}</button> : null}
+    </div>
+    {result.artifact?.status === "ready" ? <div className="demo-alert good">PDF export recorded in proposal history.</div> : null}
     <p className="form-hint" role="status">{message}</p>
-  </section>;
+  </div>;
 }

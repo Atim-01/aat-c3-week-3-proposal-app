@@ -43,22 +43,22 @@ export function DeliveryPreferencesPanel(props: {
     } finally { setBusy(false); }
   }
 
-  return <section className="team-section" aria-labelledby="delivery-preferences-heading">
-    <h2 id="delivery-preferences-heading">Delivery preference</h2>
-    <label className="delivery-method-label"><span>Delivery method</span>
-      <select disabled={!props.leaseActive || !props.canSave || busy} value={mode} onChange={(event) => setMode(event.target.value as "export_only" | "email")}>
+  return <div aria-labelledby="delivery-preferences-heading" style={{ marginTop: 16 }}>
+    <h3 id="delivery-preferences-heading">Delivery preference</h3>
+    <div className="demo-field"><label htmlFor="delivery-method">Delivery method</label>
+      <select id="delivery-method" disabled={!props.leaseActive || !props.canSave || busy} value={mode} onChange={(event) => setMode(event.target.value as "export_only" | "email")}>
         <option value="export_only">Private PDF export only</option>
         <option value="email">Email after approval</option>
       </select>
-    </label>
+    </div>
     {mode === "email" && <>
-      <label>Approved recipient<input disabled={!props.leaseActive || !props.canSave || busy} type="email" maxLength={320} value={recipient} onChange={(event) => setRecipient(event.target.value)} /></label>
+      <div className="demo-field"><label htmlFor="delivery-recipient">Approved recipient</label><input id="delivery-recipient" disabled={!props.leaseActive || !props.canSave || busy} type="email" maxLength={320} value={recipient} onChange={(event) => setRecipient(event.target.value)} /></div>
       <p className="form-hint">Must match {props.contactEmail || "the saved contact email"}</p>
-      <label>Email subject<input disabled={!props.leaseActive || !props.canSave || busy} maxLength={180} value={subject} onChange={(event) => setSubject(event.target.value)} /></label>
-      <label>Plain-text email body<textarea disabled={!props.leaseActive || !props.canSave || busy} rows={7} maxLength={12000} value={body} onChange={(event) => setBody(event.target.value)} /></label>
+      <div className="demo-field"><label htmlFor="delivery-subject">Email subject</label><input id="delivery-subject" disabled={!props.leaseActive || !props.canSave || busy} maxLength={180} value={subject} onChange={(event) => setSubject(event.target.value)} /></div>
+      <div className="demo-field"><label htmlFor="delivery-body">Plain-text email body</label><textarea id="delivery-body" disabled={!props.leaseActive || !props.canSave || busy} rows={7} maxLength={12000} value={body} onChange={(event) => setBody(event.target.value)} /></div>
       <label className="check-label"><input disabled={!props.leaseActive || !props.canSave || busy} type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I confirmed this recipient and message are intended for the approved version.</label>
     </>}
-    <button type="button" className="quiet-button" disabled={busy || !props.leaseActive || !props.lease || !props.canSave || (mode === "email" && !confirmed)} onClick={() => void save()}>{busy ? "Saving…" : "Save delivery preference"}</button>
+    <div className="demo-actions stack"><button type="button" className="quiet-button" disabled={busy || !props.leaseActive || !props.lease || !props.canSave || (mode === "email" && !confirmed)} onClick={() => void save()}>{busy ? "Saving…" : "Save delivery preference"}</button></div>
     {message ? <p className="form-hint" role="status">{message}</p> : null}
-  </section>;
+  </div>;
 }

@@ -126,7 +126,7 @@ export class AnthropicProposalProvider implements ProposalProvider {
     const apiKey = process.env.ANTHROPIC_API_KEY;
     this.modelId = process.env.CLAUDE_MODEL_ID?.trim() ?? "";
     if (!apiKey || !this.modelId) throw new ProviderFailure("Anthropic provider is not configured.", "definitive", "provider_not_configured");
-    this.maxInputTokens = envBoundedInteger("CLAUDE_MAX_INPUT_TOKENS", 12_000, 32_000);
+    this.maxInputTokens = envBoundedInteger("CLAUDE_MAX_INPUT_TOKENS", 32_000, 32_000);
     this.maxOutputTokens = envBoundedInteger("CLAUDE_MAX_OUTPUT_TOKENS", 4_000, 8_192);
     this.timeoutMs = envBoundedInteger("CLAUDE_TIMEOUT_MS", 45_000, 60_000);
     this.client = new Anthropic({ apiKey, maxRetries: 0, timeout: this.timeoutMs });

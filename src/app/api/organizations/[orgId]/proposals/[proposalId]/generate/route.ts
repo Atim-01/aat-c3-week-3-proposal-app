@@ -4,6 +4,7 @@ import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
 import { fingerprintRequest } from "@/lib/ai/context";
 import { GenerationRequestSchema } from "@/lib/ai/schema";
 import { dispatchOutboxBatch } from "@/lib/inngest/outbox";
+import { generationQueueErrorMessage } from "@/lib/proposals/generation-progress";
 
 type Params = { params: Promise<{ orgId: string; proposalId: string }> };
 
@@ -41,7 +42,7 @@ export async function POST(request: Request, { params }: Params) {
   if (error || !data?.[0]) {
     const code = error?.code;
     const status = code === "42501" ? 403 : code === "40001" || code === "23505" ? 409 : code === "53300" ? 429 : code === "55000" || code === "P0001" ? 503 : 400;
-    return privateJson({ error: code === "42501" ? "Generation requires the current assigned owner and editing lease." : code === "40001" ? "The saved draft revision changed. Refresh before generating." : code === "53300" ? "The workspace generation concurrency limit has been reached." : code === "P0001" ? "The configured AI budget is unavailable or exhausted." : "Generation could not be queued for this draft." }, status);
+    return privateJson({ error: generationQueueErrorMessage(code, error?.message ?? "") }, status);
   }
   try { await dispatchOutboxBatch(); } catch { /* Durable outbox reconciliation will retry; the operation remains queued. */ }
   return privateJson({ operationId: data[0].operation_id, status: data[0].status, provider: data[0].provider_mode });

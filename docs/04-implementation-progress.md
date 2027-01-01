@@ -1046,3 +1046,55 @@ Atim approved raising the local live-test caps so generation can continue. The d
 | New live Generate after the raise | Not run | Left for the user |
 
 The original **Operation workflow assessment** draft still has the unresolved unknown operation, so Generate on that same version remains blocked until that outcome is reconciled. Other Logistics drafts, including **Operation workflow assessment (copy)** and **Testing AI Generation**, now have enough remaining budget for another USD 0.065 reservation. The pending sales-rep candidate on **Testing AI Generation** is still unaccepted. Changes remain uncommitted.
+
+## Presentation demo UI for editor, review, delivery and history (2027-01-01)
+
+Owner request: restyle the proposal editor, review, delivery and history screens to the presentation demo in `Proposal_Platform_Presentation_Demo.html`. Real leases, permissions, generation, review, PDF and delivery behavior were kept. Demo-only simulated AI, email and section-review persistence were not copied.
+
+**Implemented**
+
+- Draft and frozen proposal workspaces now use the demo header, status badges, tabs, three-column editor, split review/delivery/history layouts, document preview, timeline history and lock/warn/check icons.
+- Timeline, investment and terms show verified intake values in the editor instead of the empty generate state.
+- Review, delivery and history stack when the proposal workspace is too narrow for the demo split, so the side panels no longer collapse into a thin column.
+- Canonical Timeline values, locked delivery, draft review blockers and history empty states were checked in the browser. No Claude request was made.
+
+**Changed files:** `src/app/globals.css`, `src/app/[workspace]/proposals/[proposalId]/editor.tsx`, `frozen-workspace.tsx`, `generation-panel.tsx`, `submission-panel.tsx`, `pdf-export-panel.tsx`, `delivery-preferences-panel.tsx`, `proposal-preview.tsx`, `history-view.tsx`, `demo-icons.tsx`, `src/app/[workspace]/review/review-decision-panel.tsx`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| Browser: draft editor header, tabs, section list, generate empty state, Timeline intake values | Passed | Local app at `http://localhost:3002`; no Claude call |
+| Browser: draft review split/stack, delivery lock, history timeline | Passed | Same local session, Duplicate Intake Lab draft |
+| Browser: 1440px editor 3-column and review 2-column layouts | Passed | CDP layout check after viewport override |
+| Browser: 390px editor, review, delivery and history | Passed | Viewport override |
+| Generated candidate editor | Not run | Current login has no generated draft; Testing AI Generation candidate left unaccepted |
+| Frozen manager review and approved delivery | Not run | Current login cannot open submitted Logistics or synthetic review proposals |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 6 existing warnings | Not applicable |
+| Live Claude | Not run | UI pass only |
+
+Changes remain uncommitted.
+
+## Live generation input cap and failure messages (2027-01-01)
+
+Owner request: raise the local generation limit so **Testing AI Generation** can generate again, and replace the generic failure dialog with the actual cause. The earlier owner-approved raise was the USD 5.00 project and Logistics caps. The live launcher still set `CLAUDE_MAX_INPUT_TOKENS=12000`. After the accepted candidate, the conservative input bound for that draft was 14,911, so the last two Generate attempts failed locally with `input_limit_exceeded` and the dialog fell back to “Generation failed. Saved intake was not changed.”
+
+**Implemented**
+
+- Live local input cap raised to 32,000. The Anthropic adapter default is also 32,000 when the environment value is unset.
+- Project and Logistics per-operation reservation raised from USD 0.065 to USD 0.110 so a larger allowed call can settle. The USD 5.00 caps were left unchanged. The unresolved unknown reservation of USD 0.065 was left in place.
+- Generation failure and queue errors now name the actual cause, including input size, budget, provider configuration, schema, rejection, stale draft, and unknown outcome.
+
+**Changed files:** `.tmp/dev-phase5-live-local.ps1`, `.env.example`, `src/lib/ai/provider.ts`, `src/lib/proposals/generation-progress.ts`, `src/app/api/organizations/[orgId]/proposals/[proposalId]/generate/route.ts`, `tests/unit/intake-steps.test.ts`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| Conservative bound for Testing AI Generation | 14,911 against the previous 12,000 cap | Local measurement only; no Claude call |
+| `node --conditions=react-server --import tsx --test tests/unit/intake-steps.test.ts tests/unit/phase3-generation.test.ts` | Passed, 21/21 | Mock / unit only |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 6 existing warnings | Not applicable |
+| Local app restart on `http://localhost:3002` | Passed: HTTP 200 | Live Claude adapter; no new call |
+| Browser: Duplicate Intake Lab editor after restart | Passed | Current login; no Claude call |
+| Browser: Testing AI Generation failure dialog | Not run | Current login cannot open the Logistics draft |
+| New live Generate after the input-cap raise | Not run | Left for the sales-rep user |
+
+Changes remain uncommitted.

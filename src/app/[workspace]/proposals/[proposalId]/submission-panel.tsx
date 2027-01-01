@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { roleLabel } from "@/lib/ui/labels";
+import { DemoIcon } from "./demo-icons";
 
 type Reviewer = { userId: string; fullName: string; role: "owner" | "manager" };
 type Readiness = { ready: boolean; blockers: { code: string; message: string; section?: string }[]; warnings: string[]; eligibleReviewers: Reviewer[] };
@@ -58,17 +59,19 @@ export function SubmissionPanel(props: { orgId: string; proposalId: string; vers
     } finally { setLoading(false); }
   }
 
-  return <section className="team-section" aria-labelledby="submission-heading">
-    <h2 id="submission-heading">Submit for review</h2>
+  return <section className="demo-panel" aria-labelledby="submission-heading">
+    <h2 id="submission-heading">Submit for independent review</h2>
+    <p className="muted smalltext">Submission freezes the current proposal version. The assigned reviewer cannot be the author.</p>
     {loadState === "loading" ? <p className="form-hint">Loading reviewers…</p> : null}
-    {loadState === "failed" || loadState === "denied" ? <p className="status-banner is-warn">Reviewers could not be loaded.</p> : null}
-    {loadState === "ready" && readiness?.eligibleReviewers.length ? <label><span>Assigned reviewer</span><select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{readiness.eligibleReviewers.map((reviewer) => <option key={reviewer.userId} value={reviewer.userId}>{reviewer.fullName} · {roleLabel(reviewer.role)}</option>)}</select></label> : null}
+    {loadState === "failed" || loadState === "denied" ? <div className="demo-alert">Reviewers could not be loaded.</div> : null}
+    {loadState === "ready" && readiness?.eligibleReviewers.length ? <div className="demo-field"><label htmlFor="assigned-reviewer">Assigned reviewer</label><select id="assigned-reviewer" value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{readiness.eligibleReviewers.map((reviewer) => <option key={reviewer.userId} value={reviewer.userId}>{reviewer.fullName} · {roleLabel(reviewer.role)}</option>)}</select></div> : null}
     {loadState === "ready" && readiness && !readiness.eligibleReviewers.length ? <p className="form-hint">No independent active owner or manager is currently eligible.</p> : null}
-    {readiness?.blockers.length ? <div className="recovery-callout"><strong>Resolve these blockers before submission</strong><ul>{readiness.blockers.map((item, index) => <li key={`${item.code}-${index}`}>{item.message}</li>)}</ul></div> : null}
-    {readiness?.warnings.length ? <div className="recovery-callout"><strong>Review before freezing</strong><ul>{readiness.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div> : null}
+    {readiness?.blockers.length ? <div className="demo-alert"><DemoIcon name="warn" /><div><strong>Resolve these blockers before submission</strong><ul>{readiness.blockers.map((item, index) => <li key={`${item.code}-${index}`}>{item.message}</li>)}</ul></div></div> : null}
+    {readiness?.warnings.length ? <div className="demo-alert"><DemoIcon name="warn" /><div><strong>Review before freezing</strong><ul>{readiness.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div></div> : null}
+    {readiness?.ready && !props.pendingChanges ? <div className="demo-alert good"><DemoIcon name="check" /><div>Proposal sections complete. Ready for independent review.</div></div> : null}
     {props.pendingChanges && <p className="editor-message">Save intake and section edits before submission.</p>}
     {!props.lease && <p className="form-hint">Editing access is required to submit.</p>}
-    <div className="inline-actions"><button type="button" className="primary-button" disabled={loading || !readiness?.ready || !props.canSubmit || props.pendingChanges || !reviewerId || !props.lease} onClick={() => void submit()}>{loading ? "Submitting…" : "Freeze and submit"}</button><button type="button" className="quiet-button" disabled={loading} onClick={() => void refresh()}>Refresh checks</button></div>
+    <div className="demo-actions"><button type="button" className="quiet-button" disabled={loading} onClick={() => void refresh()}>Refresh checks</button><button type="button" className="primary-button" disabled={loading || !readiness?.ready || !props.canSubmit || props.pendingChanges || !reviewerId || !props.lease} onClick={() => void submit()}>{loading ? "Submitting…" : "Submit for review"}</button></div>
     <p className="form-hint" role="status">{status}</p>
   </section>;
 }

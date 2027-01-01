@@ -13,7 +13,9 @@ import {
 import {
   GENERATION_STAGES,
   canRetryGeneration,
+  generationFailureMessage,
   generationProgressMessage,
+  generationQueueErrorMessage,
   generationStageIndex,
   intakeGenerationPhase,
   isGenerationBusy,
@@ -140,6 +142,19 @@ test("generation progress uses real operation states without fabricated percenta
   assert.equal(generationStageIndex({ starting: false, status: "succeeded", hasPendingCandidate: true }), 4);
   assert.equal(canRetryGeneration({ id: "op-1", kind: "generate_full", status: "unknown", last_error_code: null }, ""), false);
   assert.equal(canRetryGeneration({ id: "op-1", kind: "generate_full", status: "failed", last_error_code: "provider_rejected" }, ""), true);
+});
+
+test("generation failures name the actual cause and keep the saved intake unchanged", () => {
+  assert.match(generationFailureMessage({ id: "op-1", kind: "generate_full", status: "failed", last_error_code: "input_limit_exceeded" }), /too large for the configured generation input limit/);
+  assert.match(generationFailureMessage({ id: "op-1", kind: "generate_full", status: "failed", last_error_code: "budget_exhausted" }), /budget is unavailable or exhausted/);
+  assert.match(generationFailureMessage({ id: "op-1", kind: "generate_full", status: "failed", last_error_code: "provider_schema_invalid" }), /did not match the required structure/);
+  assert.match(generationFailureMessage({ id: "op-1", kind: "generate_full", status: "failed", last_error_code: "provider_rejected_400" }), /rejected this generation request/);
+  assert.match(generationFailureMessage({ id: "op-1", kind: "generate_full", status: "unknown", last_error_code: "provider_outcome_unknown" }), /could not be confirmed/);
+  assert.match(generationFailureMessage({ id: "op-1", kind: "generate_full", status: "stale", last_error_code: "authorization_or_context_changed" }), /no longer current/);
+  assert.doesNotMatch(generationFailureMessage({ id: "op-1", kind: "generate_full", status: "failed", last_error_code: "input_limit_exceeded" }), /^Generation failed\. Saved intake was not changed\.$/);
+  assert.equal(generationQueueErrorMessage("P0001"), "The configured AI budget is unavailable or exhausted.");
+  assert.equal(generationQueueErrorMessage("22001"), "This proposal is too large to generate. Shorten the intake or supporting documents, then try again.");
+  assert.equal(generationQueueErrorMessage("22023", "add meaningful intake or supporting evidence before generation"), "Add meaningful intake or supporting evidence before generating.");
 });
 
 test("intake wizard markup requires step validation and a focused generate experience", () => {
