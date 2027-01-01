@@ -25,7 +25,7 @@ export const GENERATION_STAGES = [
 
 export type GenerationStage = (typeof GENERATION_STAGES)[number];
 
-const BUSY_STATUSES = new Set(["queued", "running", "unknown"]);
+const BUSY_STATUSES = new Set(["queued", "running"]);
 
 export function isGenerationBusy(status: string | undefined): boolean {
   return Boolean(status && BUSY_STATUSES.has(status));

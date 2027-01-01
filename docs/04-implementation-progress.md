@@ -928,6 +928,21 @@ Atim asked to use live generation on the current local app. The mock Phase 5 lau
 | App restart | Passed | `http://localhost:3002` reopened the existing local Step Five workspace session. |
 | Live Generate click | Not run | Left for Atim. An unchanged existing mock proposal will reuse its succeeded mock operation instead of calling Claude. |
 
+## Live generation unknown outcome (2027-01-01)
+
+Atim started live generation on Meridian proposal `b8cb87d7-f01b-4539-aa70-ae573c5083ab`. Operation `489e0d27-51d9-48e5-a4fc-ac24baa6ab04` reached `provider_started_at`, then remained `running` until the worker claim expired. Reconciliation marked it `unknown` with `provider_outcome_unknown_after_worker_claim_expired`. No candidate was saved. The usage ledger stayed `unknown` with no tokens recorded, and USD 0.065000 remains reserved. The intake modal kept spinning because `unknown` was treated as a busy/loading state.
+
+The UI now treats `unknown` as a finished uncertain result: the modal shows the confirmation failure, Check generation status, and Close, and Generate stays disabled so a second paid call is not started. The worker now reuses the memoized claim ID on Inngest replay, persists `unknown` when the provider-start guard denies a second call, and raises `/api/inngest` `maxDuration` to 120 seconds so a live Claude call can finish within the 3-minute claim. The existing unknown operation was not retried.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| Database state for operation `489e0d27-51d9-48e5-a4fc-ac24baa6ab04` | Confirmed unknown | Live Claude attempt; no candidate |
+| `node --conditions=react-server --import tsx --test tests/unit/intake-steps.test.ts tests/unit/phase3-generation.test.ts` | Passed, 19/19 | Mock / unit only |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 6 existing warnings | Not applicable |
+| Browser: owner proposal modal after unknown | Passed | Reload showed Generation could not be completed, Check generation status, and Close. Check status left the same unknown operation. Generate stayed disabled. Editor showed the unknown banner and empty sections. |
+| Automatic Claude retry | Not run | Unknown outcomes are not resent |
+
 ## Editing, duplicate uploads, upload errors and editor sources (2027-01-01)
 
 Targeted corrections only. Supporting-material Remove, Retry and Include controls were left in place. No database reset, unrelated page redesign or commit. Additive migration `20270101150000_supporting_file_dedup_and_generation_sources.sql` was applied earlier in this pass to the verified Phase 5 local database.

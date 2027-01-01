@@ -5,7 +5,7 @@ import { inngest } from "@/lib/inngest/client";
 import { proposalGenerationFunctions } from "@/lib/inngest/functions";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const handlers = serve({ client: inngest, functions: proposalGenerationFunctions });
 function configurationFailure() {

@@ -127,7 +127,7 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
 
   async function generate(kind: "generate_full" | "regenerate_section") {
     const lease = props.lease;
-    if (generateLock.current || generateStarting || operationsRef.current.some((operation) => isGenerationBusy(operation.status))) { setStatus("A generation operation is already running. Wait for it to finish before starting another."); return; }
+    if (generateLock.current || generateStarting || operationsRef.current.some((operation) => isGenerationBusy(operation.status) || operation.status === "unknown")) { setStatus(operationsRef.current.some((operation) => operation.status === "unknown") ? "The previous generation result could not be confirmed. Check the status before trying again." : "A generation operation is already running. Wait for it to finish before starting another."); return; }
     if (!lease || !props.leaseActive || props.disabled || Object.keys(dirtyRef.current).length) { setStatus("Save all pending edits and confirm editing access before generation."); return; }
     if (kind === "regenerate_section" && canonicalKeys.has(sectionKey)) { setStatus("Timeline, investment and terms come from confirmed intake details and cannot be regenerated. Edit them in intake."); return; }
     generateLock.current = true; setGenerateStarting(true);
@@ -158,6 +158,7 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
 
   const currentSections = useMemo(() => new Map(document.sections.map((section) => [section.key, section.body])), [document]);
   const busy = generateStarting || operations.some((operation) => isGenerationBusy(operation.status));
+  const unresolvedUnknown = operations.some((operation) => operation.status === "unknown");
   const blocked = props.disabled || !props.leaseActive || !props.lease;
   const selectedCanonical = canonicalKeys.has(sectionKey);
   const selectedBody = dirtySections[sectionKey] ?? currentSections.get(sectionKey) ?? "";
@@ -174,7 +175,7 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
     {status ? <p className="form-hint" role="status" aria-live="polite">{status}</p> : null}
     {conflict && <div className="recovery-callout"><strong>Verification needed</strong><p>{conflict}</p><button type="button" className="quiet-button" onClick={() => void verifyAndRetry()}>Verify revision and retry</button><button type="button" className="quiet-button" onClick={copyUnsaved}>Copy unsaved section text</button><pre>{conflict.startsWith("{") ? conflict : ""}</pre></div>}
     {busy && <p className="status-banner" role="status">{generationProgressMessage(operations.find((operation) => isGenerationBusy(operation.status))?.status)}</p>}
-    {operations[0]?.status === "failed" && <p className="status-banner is-error">{generationFailureMessage(operations[0])}</p>}
+    {(operations[0]?.status === "failed" || operations[0]?.status === "unknown" || operations[0]?.status === "stale") && <p className="status-banner is-error">{generationFailureMessage(operations[0])}</p>}
     <div className="editor-columns">
       <nav className="editor-nav" aria-label="Proposal sections">
         <strong>Proposal sections</strong>
@@ -185,8 +186,8 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
         <div className="editor-main-head">
           <div><p className="form-hint">{selectedCanonical ? `${sectionStatus(sectionKey)} intake section` : "Editable narrative"}</p><h2>{sectionLabels[sectionKey]}</h2></div>
           <div className="inline-actions">
-            <button type="button" className="quiet-button" disabled={blocked || busy || Object.keys(dirtySections).length > 0} onClick={() => void generate("generate_full")}>Generate full proposal</button>
-            <button type="button" className="primary-button" disabled={blocked || busy || selectedCanonical || Object.keys(dirtySections).length > 0} onClick={() => void generate("regenerate_section")}>Regenerate section</button>
+            <button type="button" className="quiet-button" disabled={blocked || busy || unresolvedUnknown || Object.keys(dirtySections).length > 0} onClick={() => void generate("generate_full")}>Generate full proposal</button>
+            <button type="button" className="primary-button" disabled={blocked || busy || unresolvedUnknown || selectedCanonical || Object.keys(dirtySections).length > 0} onClick={() => void generate("regenerate_section")}>Regenerate section</button>
           </div>
         </div>
         <label>Optional writing guidance<textarea rows={2} maxLength={2000} value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Describe the tone or improvements you would like." /></label>

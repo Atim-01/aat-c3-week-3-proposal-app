@@ -116,11 +116,13 @@ test("generation progress uses real operation states without fabricated percenta
   assert.equal(generationProgressMessage("running"), "Generating your proposal");
   assert.equal(generationProgressMessage("unknown"), "Confirming the generation result");
   assert.equal(isGenerationBusy("queued"), true);
+  assert.equal(isGenerationBusy("unknown"), false);
   assert.equal(isGenerationBusy("succeeded"), false);
   assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "running", last_error_code: null }], []), "loading");
   assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "succeeded", last_error_code: null }], [{ id: "cand-1", kind: "generate_full", state: "pending" }]), "success");
   assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "succeeded", last_error_code: null, candidate_id: "cand-1" }], []), "loading");
   assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "failed", last_error_code: "provider_rejected" }], []), "failure");
+  assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "unknown", last_error_code: "provider_outcome_unknown_after_worker_claim_expired" }], []), "failure");
   assert.equal(shouldRecoverIntakeGeneration([{ id: "op-1", kind: "generate_full", status: "queued", last_error_code: null }], []), true);
   assert.doesNotMatch(generationProgressMessage("running"), /%|percent/i);
   assert.deepEqual([...GENERATION_STAGES], [

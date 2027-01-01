@@ -32,13 +32,14 @@ export const runProposalGeneration = inngest.createFunction(
     if (!parsedEvent.success) return { state: "ignored_invalid_event" as const };
     const operationId = parsedEvent.data.operationId;
     const admin = createPrivilegedClient();
-    const claimId = randomUUID();
     const claim = await step.run("claim operation with DB fencing", async () => {
+      const claimId = randomUUID();
       const { data, error } = await admin.rpc("claim_generation_operation", { p_operation_id: operationId, p_claim_id: claimId });
       if (error) throw new Error("Generation claim check failed.");
       return data?.[0] ?? null;
     });
     if (!claim) return { state: "already_claimed_or_stale" as const, operationId };
+    const claimId = claim.claim_id;
 
     // Context stays in worker memory. It is never included in event payloads or durable step output.
     const { data: contextRow, error: contextError } = await admin.rpc("load_generation_context", { p_operation_id: operationId, p_claim_id: claimId });
@@ -61,8 +62,13 @@ export const runProposalGeneration = inngest.createFunction(
     // Provider invocation, schema checking, and DB settlement share one durable step.
     // The DB provider_started_at guard prevents an Inngest replay from issuing a second call.
     return step.run("generate and persist a separate candidate", async () => {
-      const { data: started, error: startError } = await admin.rpc("mark_generation_provider_started", { p_operation_id: operationId, p_claim_id: claimId, p_model_id: provider.mode === "mock" ? "mock-proposal-v1" : process.env.CLAUDE_MODEL_ID || "configured-claude-model" });
-      if (startError || !started) return { state: "unknown" as const, operationId, reason: "provider_call_guard_denied" };
+      const modelId = provider.mode === "mock" ? "mock-proposal-v1" : process.env.CLAUDE_MODEL_ID || "configured-claude-model";
+      const { data: started, error: startError } = await admin.rpc("mark_generation_provider_started", { p_operation_id: operationId, p_claim_id: claimId, p_model_id: modelId });
+      if (startError || !started) {
+        const { error: unknownError } = await admin.rpc("finish_generation_operation", { p_operation_id: operationId, p_claim_id: claimId, p_outcome: "unknown", p_document: null, p_gaps: [], p_warnings: [], p_model_id: modelId, p_input_tokens: 0, p_output_tokens: 0, p_estimate_micros: 0, p_error_code: "provider_call_guard_denied" });
+        if (unknownError) throw new Error("Generation outcome could not be saved.");
+        return { state: "unknown" as const, operationId, reason: "provider_call_guard_denied" };
+      }
       try {
         const context = validateContext(op.context) as GenerationContext;
         const result = await provider.generate({ context, kind, sectionKey, editorialInstruction: String(op.editorialInstruction ?? "") });
@@ -79,7 +85,8 @@ export const runProposalGeneration = inngest.createFunction(
       } catch (error) {
         const outcome = error instanceof ProviderFailure ? error.outcome : provider.mode === "mock" ? "definitive" : "unknown";
         const code = error instanceof ProviderFailure ? error.code : "generation_step_uncertain";
-        await admin.rpc("finish_generation_operation", { p_operation_id: operationId, p_claim_id: claimId, p_outcome: outcome === "unknown" ? "unknown" : "failed", p_document: null, p_gaps: [], p_warnings: [], p_model_id: provider.mode === "mock" ? "mock-proposal-v1" : process.env.CLAUDE_MODEL_ID || "configured-claude-model", p_input_tokens: 0, p_output_tokens: 0, p_estimate_micros: 0, p_error_code: code });
+        const { error: finishError } = await admin.rpc("finish_generation_operation", { p_operation_id: operationId, p_claim_id: claimId, p_outcome: outcome === "unknown" ? "unknown" : "failed", p_document: null, p_gaps: [], p_warnings: [], p_model_id: modelId, p_input_tokens: 0, p_output_tokens: 0, p_estimate_micros: 0, p_error_code: code });
+        if (finishError) throw new Error("Generation outcome could not be saved.");
         return { state: outcome === "unknown" ? "unknown" as const : "failed" as const, operationId, errorCode: code };
       }
     });
@@ -93,15 +100,15 @@ export const runProposalPdfExport = inngest.createFunction(
     if (!parsedEvent.success) return { state: "ignored_invalid_event" as const };
     const operationId = parsedEvent.data.operationId;
     const admin = createPrivilegedClient();
-    const claimId = randomUUID();
     const claim = await step.run("claim approved export with database fencing", async () => {
+      const claimId = randomUUID();
       const { data, error } = await admin.rpc("claim_generation_operation", { p_operation_id: operationId, p_claim_id: claimId });
       if (error) throw new Error("Approved PDF export claim failed.");
       return data?.[0] ?? null;
     });
     if (!claim) return { state: "already_claimed_or_stale" as const, operationId };
     // Frozen content stays in worker memory, never in a durable step result.
-    return step.run("render and store immutable approved PDF", () => runClaimedProposalPdfExport(admin, operationId, claimId));
+    return step.run("render and store immutable approved PDF", () => runClaimedProposalPdfExport(admin, operationId, claim.claim_id));
   },
 );
 
