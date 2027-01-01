@@ -4,6 +4,7 @@ export type GenerationOperationView = {
   status: string;
   last_error_code: string | null;
   candidate_id?: string | null;
+  provider_started_at?: string | null;
 };
 
 export type GenerationCandidateView = {
@@ -13,6 +14,15 @@ export type GenerationCandidateView = {
 };
 
 export type IntakeGenerationPhase = "idle" | "loading" | "success" | "failure";
+
+export const GENERATION_STAGES = [
+  "Validating proposal information",
+  "Preparing supporting documents",
+  "Generating proposal sections",
+  "Validating generated proposal",
+] as const;
+
+export type GenerationStage = (typeof GENERATION_STAGES)[number];
 
 const BUSY_STATUSES = new Set(["queued", "running", "unknown"]);
 
@@ -44,10 +54,31 @@ export function pendingFullCandidate(candidates: GenerationCandidateView[]): Gen
   return candidates.find((candidate) => candidate.kind === "generate_full" && (candidate.state === "pending" || candidate.state === "stale"));
 }
 
+export function generationStageIndex(input: {
+  starting: boolean;
+  status?: string;
+  providerStartedAt?: string | null;
+  candidateId?: string | null;
+  hasPendingCandidate: boolean;
+}): number {
+  if (input.starting) return 0;
+  if (input.hasPendingCandidate) return GENERATION_STAGES.length;
+  if (input.status === "succeeded") return 3;
+  if (input.status === "running" && input.providerStartedAt) return 2;
+  if (input.status === "running" || input.status === "queued") return 1;
+  if (input.starting || !input.status) return 0;
+  return 0;
+}
+
+export function generationStageLabel(index: number): GenerationStage {
+  return GENERATION_STAGES[Math.max(0, Math.min(index, GENERATION_STAGES.length - 1))] ?? GENERATION_STAGES[0];
+}
+
 export function intakeGenerationPhase(operations: GenerationOperationView[], candidates: GenerationCandidateView[]): IntakeGenerationPhase {
   const latest = latestFullGeneration(operations);
   if (isGenerationBusy(latest?.status) || operations.some((operation) => isGenerationBusy(operation.status))) return "loading";
   if (pendingFullCandidate(candidates)) return "success";
+  if (latest?.status === "succeeded" && latest.candidate_id && !candidates.some((candidate) => candidate.id === latest.candidate_id)) return "loading";
   if (latest && (latest.status === "failed" || latest.status === "unknown" || latest.status === "stale") && !pendingFullCandidate(candidates)) return "failure";
   return "idle";
 }
@@ -55,4 +86,10 @@ export function intakeGenerationPhase(operations: GenerationOperationView[], can
 export function shouldRecoverIntakeGeneration(operations: GenerationOperationView[], candidates: GenerationCandidateView[]): boolean {
   const phase = intakeGenerationPhase(operations, candidates);
   return phase === "loading" || phase === "success" || phase === "failure";
+}
+
+export function canRetryGeneration(operation: GenerationOperationView | undefined, requestError: string): boolean {
+  if (operation?.status === "unknown") return false;
+  if (requestError && !operation) return true;
+  return operation?.status === "failed" || operation?.status === "stale" || Boolean(requestError);
 }

@@ -1,24 +1,20 @@
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import { DraftEditor } from "./editor";
 import { FrozenWorkspace } from "./frozen-workspace";
 
 export default async function ProposalPage({ params, searchParams }: { params: Promise<{ workspace: string; proposalId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { workspace, proposalId } = await params;
   const { tab } = await searchParams;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { supabase, user, org, member: membership } = await getWorkspaceContext(workspace);
   if (!user?.email_confirmed_at) redirect("/login");
-  const { data: org } = await supabase.from("organizations").select("id,slug,display_name").eq("slug", workspace).maybeSingle();
-  if (!org) notFound();
-  const { data: membership } = await supabase.from("memberships").select("role,status").eq("org_id", org.id).eq("user_id", user.id).eq("status", "active").maybeSingle();
-  if (!membership) notFound();
+  if (!org || !membership) notFound();
   const { data: proposal } = await supabase.from("proposals").select("id,client_id,title,status,owner_id,created_by,owner_epoch,current_version_id,updated_at,archived_at").eq("org_id", org.id).eq("id", proposalId).maybeSingle();
   if (!proposal) notFound();
   const [{ data: version }, { data: client }, { data: files }, { data: members }, historyResponse, { data: assignment }, { data: ownerProfile }] = await Promise.all([
     supabase.from("proposal_versions").select("id,version_no,revision,intake,commercial,proposal_document,client_snapshot,document_gaps,document_warnings,submitted_at,submitted_by,frozen_snapshot,snapshot_hash,updated_at").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("id", proposal.current_version_id).maybeSingle(),
     supabase.from("clients").select("id,company_name,contact_name,contact_email").eq("org_id", org.id).eq("id", proposal.client_id).maybeSingle(),
-    supabase.from("supporting_files").select("id,original_name,mime_type,byte_size,state,extraction_error,created_at").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("version_id", proposal.current_version_id).order("created_at"),
+    supabase.from("supporting_files").select("id,original_name,mime_type,byte_size,state,extraction_error,include_in_generation,created_at").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("version_id", proposal.current_version_id).order("created_at"),
     membership.role === "owner" || membership.role === "admin" ? supabase.rpc("list_team_members", { p_org_id: org.id }) : Promise.resolve({ data: [] }),
     supabase.rpc("list_proposal_version_history", { p_org_id: org.id, p_proposal_id: proposal.id, p_limit: 100 }),
     supabase.from("proposal_review_assignments").select("reviewer_id,assignment_no").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("version_id", proposal.current_version_id).order("assignment_no", { ascending: false }).limit(1).maybeSingle(),

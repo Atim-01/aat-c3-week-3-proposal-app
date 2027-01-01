@@ -10,14 +10,29 @@ import { IntakeWizard } from "./intake-wizard";
 import { AppDialog } from "@/components/app-dialog";
 import { proposalReference, statusLabel, normalizeIntake, type IntakeRecord } from "@/lib/intake/fields";
 import { canOpenIntakeStep, completedIntakeSteps, firstInvalidIntakeStep, intakeStepIsValid, validateIntakeStep, type IntakeStepIssue } from "@/lib/intake/steps";
-import { generationFailureMessage, generationProgressMessage, intakeGenerationPhase, isGenerationBusy, latestFullGeneration, shouldRecoverIntakeGeneration, type GenerationCandidateView, type GenerationOperationView } from "@/lib/proposals/generation-progress";
+import { canRetryGeneration, generationFailureMessage, generationStageIndex, intakeGenerationPhase, isGenerationBusy, latestFullGeneration, shouldRecoverIntakeGeneration, type GenerationCandidateView, type GenerationOperationView } from "@/lib/proposals/generation-progress";
 import type { ProposalDocument } from "@/lib/db/database.types";
+import { clientUploadIssue, occupyingAttachmentCount } from "@/lib/files/limits";
+type FileRow = { id: string; original_name: string; state: string; extraction_error: string | null; byte_size: number; include_in_generation?: boolean; downloadable?: boolean; retryable?: boolean };
 type Intake = IntakeRecord;
 type WorkspaceTab = "intake" | "editor" | "review" | "delivery" | "history";
 type Commercial = Record<string, unknown>;
 type Lease = { token: string; instanceId: string; fence: number; ownerEpoch: number; revision: number };
 type SaveState = "clean" | "dirty" | "saving" | "uncertain" | "conflict" | "invalid";
 type LeaseAccess = "none" | "active" | "uncertain";
+type RetainedLease = { lease: Lease; timer: ReturnType<typeof setTimeout> | null };
+const retainedDraftLeases = new Map<string, RetainedLease>();
+function draftLeaseKey(orgId: string, proposalId: string, versionId: string) { return `${orgId}:${proposalId}:${versionId}`; }
+function rememberDraftLease(key: string, lease: Lease) {
+  const current = retainedDraftLeases.get(key);
+  if (current?.timer) clearTimeout(current.timer);
+  retainedDraftLeases.set(key, { lease, timer: null });
+}
+function forgetDraftLease(key: string) {
+  const current = retainedDraftLeases.get(key);
+  if (current?.timer) clearTimeout(current.timer);
+  retainedDraftLeases.delete(key);
+}
 function subscribeNetwork(onChange: () => void) { window.addEventListener("online", onChange); window.addEventListener("offline", onChange); return () => { window.removeEventListener("online", onChange); window.removeEventListener("offline", onChange); }; }
 function networkSnapshot() { return navigator.onLine; }
 function serverNetworkSnapshot() { return true; }
@@ -35,7 +50,7 @@ function normalizedIntake(value: Record<string, unknown>): Intake { return norma
 function sameDraft(leftIntake: Intake, leftCommercial: Commercial, rightIntake: Record<string, unknown>, rightCommercial: Record<string, unknown>) {
   return sameDraftSnapshot({ intake: normalizedIntake(leftIntake), commercial: inputCommercial(leftCommercial) }, { intake: normalizedIntake(rightIntake), commercial: inputCommercial(rightCommercial) });
 }
-export function DraftEditor(props: { orgId: string; proposalId: string; workspace: string; currentUserId: string; ownerId: string; ownerEpoch: number; status: string; versionId: string; versionNo: number; title: string; clientName: string; ownerName: string; reviewerName: string; initialTab?: string; initialRevision: number; initialIntake: Record<string, unknown>; initialCommercial: Record<string, unknown>; initialDocument: ProposalDocument; members: { user_id: string; email: string; full_name: string; role: string; status: string }[]; canReassign: boolean; contactEmail: string; files: { id: string; original_name: string; state: string; extraction_error: string | null; byte_size: number }[]; history: unknown; gaps?: { message: string }[] }) {
+export function DraftEditor(props: { orgId: string; proposalId: string; workspace: string; currentUserId: string; ownerId: string; ownerEpoch: number; status: string; versionId: string; versionNo: number; title: string; clientName: string; ownerName: string; reviewerName: string; initialTab?: string; initialRevision: number; initialIntake: Record<string, unknown>; initialCommercial: Record<string, unknown>; initialDocument: ProposalDocument; members: { user_id: string; email: string; full_name: string; role: string; status: string }[]; canReassign: boolean; contactEmail: string; files: FileRow[]; history: unknown; gaps?: { message: string }[] }) {
   const [intake, setIntake] = useState<Intake>(() => normalizedIntake(props.initialIntake));
   const [commercial, setCommercial] = useState<Commercial>(() => inputCommercial(props.initialCommercial));
   const persistedDraftRef = useRef({ intake: normalizedIntake(props.initialIntake), commercial: inputCommercial(props.initialCommercial), revision: props.initialRevision });
@@ -49,12 +64,13 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
   const [intakeStep, setIntakeStep] = useState(1); const [actionsOpen, setActionsOpen] = useState(false); const [reassignOpen, setReassignOpen] = useState(false);
   const [stepIssues, setStepIssues] = useState<IntakeStepIssue[]>([]); const [attemptedStep, setAttemptedStep] = useState(0); const [supportingStepAcknowledged, setSupportingStepAcknowledged] = useState(false);
   const [generationOperations, setGenerationOperations] = useState<GenerationOperationView[]>([]); const [generationCandidates, setGenerationCandidates] = useState<GenerationCandidateView[]>([]);
-  const [generationStarting, setGenerationStarting] = useState(false); const [generationRequestError, setGenerationRequestError] = useState(""); const generationLock = useRef(false); const recoveredGeneration = useRef(false);
+  const [generationStarting, setGenerationStarting] = useState(false); const [generationRequestError, setGenerationRequestError] = useState(""); const [generationModalDismissed, setGenerationModalDismissed] = useState(false); const generationLock = useRef(false); const recoveredGeneration = useRef(false); const generationRequestKey = useRef<string | null>(null); const editorAlive = useRef(true);
   const actionsRef = useRef<HTMLDivElement>(null); const actionsTrigger = useRef<HTMLButtonElement>(null);
   const [sectionUnsaved, setSectionUnsaved] = useState(false); const sectionUnsavedRef = useRef(false);
   const [saveState, setSaveStateValue] = useState<SaveState>("clean"); const [hasUnsaved, setHasUnsaved] = useState(false); const [leaseAccess, setLeaseAccessValue] = useState<LeaseAccess>("none"); const networkOnline = useSyncExternalStore(subscribeNetwork, networkSnapshot, serverNetworkSnapshot); const [revalidating, setRevalidating] = useState(false); const [recoveryText, setRecoveryText] = useState("");
-  const lastActivity = useRef(0); const editSequence = useRef(0); const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null); const savingRef = useRef(false); const dirtyRef = useRef(false); const leaseRef = useRef<Lease | null>(null); const saveStateRef = useRef<SaveState>("clean"); const leaseAccessRef = useRef<LeaseAccess>("none");
+  const lastActivity = useRef(0); const editSequence = useRef(0); const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null); const savingRef = useRef(false); const dirtyRef = useRef(false); const leaseRef = useRef<Lease | null>(null); const saveStateRef = useRef<SaveState>("clean"); const leaseAccessRef = useRef<LeaseAccess>("none"); const generationOperationsRef = useRef<GenerationOperationView[]>([]);
   const endpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}`;
+  const leaseKey = draftLeaseKey(props.orgId, props.proposalId, props.versionId);
   const rememberSaved = useCallback((nextIntake: Intake, nextCommercial: Commercial, nextRevision: number) => {
     persistedDraftRef.current = { intake: nextIntake, commercial: nextCommercial, revision: nextRevision };
     setSavedIntake(nextIntake);
@@ -74,21 +90,21 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
     const instanceId = crypto.randomUUID(); setMessage(takeover ? "Taking over this owner session…" : "Checking edit access…");
     const r = await boundedFetch(`${endpoint}/lease`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, instanceId, takeover }) });
     const d = await r?.json().catch(() => ({}));
-    if (!r?.ok || !d?.acquired || !d?.token || !d?.fence) { setLease(null); leaseRef.current = null; setLeaseAccess("none"); setReadOnly(true); setNeedsTakeover(d?.read_only_reason === "locked-by-another-session"); setMessage(d?.read_only_reason === "locked-by-another-session" ? "Another owner tab is editing. Take over to replace its lease. Unsaved text in this tab is retained for recovery." : d?.error ?? "Edit access is unavailable. The saved draft remains viewable."); return; }
-    const next = { token: d.token as string, instanceId, fence: d.fence as number, ownerEpoch: d.owner_epoch as number, revision: d.revision as number }; setLease(next); leaseRef.current = next; setLeaseAccess("uncertain"); setRevision(next.revision); setReadOnly(true); setNeedsTakeover(false); markActivity();
+    if (!r?.ok || !d?.acquired || !d?.token || !d?.fence) { setLease(null); leaseRef.current = null; forgetDraftLease(leaseKey); setLeaseAccess("none"); setReadOnly(true); setNeedsTakeover(d?.read_only_reason === "locked-by-another-session"); setMessage(d?.read_only_reason === "locked-by-another-session" ? "Another editing session holds this draft. Take over editing to continue. Unsaved text in this tab is retained for recovery." : d?.error ?? "Edit access is unavailable. The saved draft remains viewable."); return false; }
+    const next = { token: d.token as string, instanceId, fence: d.fence as number, ownerEpoch: d.owner_epoch as number, revision: d.revision as number }; setLease(next); leaseRef.current = next; rememberDraftLease(leaseKey, next); setLeaseAccess("uncertain"); setRevision(next.revision); setReadOnly(true); setNeedsTakeover(false); markActivity();
     const latestResponse = await boundedFetch(endpoint, { cache: "no-store" });
-    if (!latestResponse) { setLeaseAccess("uncertain"); setSaveState(dirtyRef.current ? "uncertain" : "clean"); setMessage("The lease was acquired, but current authorization and revision could not be verified. Writes remain paused."); return; }
+    if (!latestResponse) { setLeaseAccess("uncertain"); setSaveState(dirtyRef.current ? "uncertain" : "clean"); setMessage("The lease was acquired, but current authorization and revision could not be verified. Writes remain paused."); return false; }
     if (latestResponse.status === 401 || latestResponse.status === 403 || latestResponse.status === 404) {
-      setLease(null); leaseRef.current = null; setLeaseAccess("none"); setReadOnly(true); clearConfidential("The current draft is no longer available."); return;
+      setLease(null); leaseRef.current = null; forgetDraftLease(leaseKey); setLeaseAccess("none"); setReadOnly(true); clearConfidential("The current draft is no longer available."); return false;
     }
     const latest = await latestResponse.json().catch(() => null);
     const proposal = latest?.proposal as Record<string, unknown> | undefined; const version = latest?.version as Record<string, unknown> | undefined;
-    if (!latestResponse.ok || !proposal || !version) { setLeaseAccess("uncertain"); setSaveState(dirtyRef.current ? "uncertain" : "clean"); setMessage("The lease was acquired, but current authorization and revision could not be verified. Writes remain paused."); return; }
+    if (!latestResponse.ok || !proposal || !version) { setLeaseAccess("uncertain"); setSaveState(dirtyRef.current ? "uncertain" : "clean"); setMessage("The lease was acquired, but current authorization and revision could not be verified. Writes remain paused."); return false; }
     if (proposal.owner_id !== props.currentUserId || proposal.status !== "draft" || proposal.current_version_id !== props.versionId || version.id !== props.versionId || Number(proposal.owner_epoch) !== next.ownerEpoch) {
-      setLease(null); leaseRef.current = null; setLeaseAccess("none"); setReadOnly(true); clearConfidential("The assigned draft or owner epoch changed."); return;
+      setLease(null); leaseRef.current = null; forgetDraftLease(leaseKey); setLeaseAccess("none"); setReadOnly(true); clearConfidential("The assigned draft or owner epoch changed."); return false;
     }
     const latestRevision = Number(version.revision);
-    if (!Number.isInteger(latestRevision) || latestRevision < 0) { setLeaseAccess("uncertain"); setSaveState(dirtyRef.current ? "uncertain" : "clean"); setMessage("The current draft revision could not be verified. Writes remain paused."); return; }
+    if (!Number.isInteger(latestRevision) || latestRevision < 0) { setLeaseAccess("uncertain"); setSaveState(dirtyRef.current ? "uncertain" : "clean"); setMessage("The current draft revision could not be verified. Writes remain paused."); return false; }
     const latestIntake = normalizedIntake((version.intake ?? {}) as Record<string, unknown>);
     const latestCommercial = inputCommercial((version.commercial ?? {}) as Record<string, unknown>);
     rememberSaved(latestIntake, latestCommercial, latestRevision);
@@ -96,13 +112,15 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
     if (dirtyRef.current) {
       const decision = decideDraftRecovery({ authenticated: true, activeMembership: true, assignedOwner: true, editableDraft: true, leaseValid: true, hasUnsaved: true, expectedRevision: d.revision as number, latestRevision, localMatchesLatest: sameDraft(intake, commercial, latestIntake, latestCommercial) });
       if (decision === "already-committed" || decision === "clean") {
-        setIntake(latestIntake); setCommercial(latestCommercial); setReadOnly(false); dirtyRef.current = false; setHasUnsaved(false); setRecoveryText(""); setSaveState("clean"); setMessage("The latest committed draft matches these fields. No duplicate write was made."); router.refresh(); return;
+        setIntake(latestIntake); setCommercial(latestCommercial); setReadOnly(false); dirtyRef.current = false; setHasUnsaved(false); setRecoveryText(""); setSaveState("clean"); setMessage("The latest committed draft matches these fields. No duplicate write was made."); return true;
       }
-      if (decision === "conflict") { setReadOnly(true); setSaveState("conflict"); setMessage("A newer committed revision differs from your unsaved draft. No overwrite was attempted. Copy your changes or load the latest draft to compare."); return; }
-      setReadOnly(false); setSaveState("dirty"); setMessage("Authorization, lease ownership and revision are verified. Retrying the retained draft with revision protection."); return;
+      if (decision === "conflict") { setReadOnly(true); setSaveState("conflict"); setMessage("A newer committed revision differs from your unsaved draft. No overwrite was attempted. Copy your changes or load the latest draft to compare."); return false; }
+      setReadOnly(false); setSaveState("dirty"); setMessage("Authorization, lease ownership and revision are verified. Retrying the retained draft with revision protection."); return true;
     }
-    setIntake(latestIntake); setCommercial(latestCommercial); setReadOnly(false); setSaveState("clean"); setMessage("Editing started. Changes save automatically."); router.refresh();
-  }, [clearConfidential, commercial, endpoint, intake, markActivity, props.currentUserId, props.versionId, rememberSaved, router, setLeaseAccess, setSaveState]);
+    setIntake(latestIntake); setCommercial(latestCommercial); setReadOnly(false); setSaveState("clean"); setMessage("Editing started. Changes save automatically.");
+    void refreshFiles();
+    return true;
+  }, [clearConfidential, commercial, endpoint, intake, leaseKey, markActivity, props.currentUserId, props.versionId, rememberSaved, setLeaseAccess, setSaveState]);
 
   useEffect(() => {
     const markOffline = () => {
@@ -117,7 +135,7 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
   }, [setLeaseAccess, setSaveState]);
 
   const loseLease = useCallback(async (reason: string, forceClear = false) => {
-    savingRef.current = false; setLease(null); leaseRef.current = null; setLeaseAccess("none"); setReadOnly(true); setNeedsTakeover(false);
+    savingRef.current = false; setLease(null); leaseRef.current = null; forgetDraftLease(leaseKey); setLeaseAccess("none"); setReadOnly(true); setNeedsTakeover(false);
     if (forceClear) { clearConfidential(reason); return; }
     const accessCheck = await boundedFetch(endpoint, { cache: "no-store" });
     if (!accessCheck) { setLeaseAccess("uncertain"); if (dirtyRef.current) setSaveState("uncertain"); setMessage(`${reason} Access could not be checked yet. Unsaved text is retained, and protected writes remain paused.`); return; }
@@ -126,7 +144,73 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
     if (!accessCheck.ok || !proposal) { setLeaseAccess("uncertain"); if (dirtyRef.current) setSaveState("uncertain"); setMessage(`${reason} Access could not be verified. Unsaved text is retained and writes remain paused.`); return; }
     if (proposal.owner_id !== props.currentUserId || proposal.status !== "draft") { clearConfidential(reason); return; }
     setLeaseAccess("none"); setSaveState(dirtyRef.current ? "uncertain" : "clean"); setMessage(`${reason} The lease ended, but your authorized draft access remains. Unsaved text is retained. Copy it or resume editing after checking the latest revision.`);
-  }, [clearConfidential, endpoint, props.currentUserId, setLeaseAccess, setSaveState]);
+  }, [clearConfidential, endpoint, leaseKey, props.currentUserId, setLeaseAccess, setSaveState]);
+  const restoreRetainedLease = useCallback(async () => {
+    const retained = retainedDraftLeases.get(leaseKey)?.lease;
+    if (!retained) return false;
+    const heartbeat = await boundedFetch(`${endpoint}/lease`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, instanceId: retained.instanceId, token: retained.token, fence: retained.fence, ownerEpoch: retained.ownerEpoch, idleSeconds: 0 }) });
+    if (!heartbeat?.ok) { forgetDraftLease(leaseKey); return false; }
+    setLease(retained); leaseRef.current = retained; rememberDraftLease(leaseKey, retained); setLeaseAccess("uncertain"); setNeedsTakeover(false); markActivity();
+    const latestResponse = await boundedFetch(endpoint, { cache: "no-store" });
+    const latest = await latestResponse?.json().catch(() => null);
+    const proposal = latest?.proposal as Record<string, unknown> | undefined; const version = latest?.version as Record<string, unknown> | undefined;
+    if (!latestResponse?.ok || !proposal || !version || proposal.owner_id !== props.currentUserId || proposal.status !== "draft" || version.id !== props.versionId) {
+      setLease(null); leaseRef.current = null; forgetDraftLease(leaseKey); setLeaseAccess("none"); setReadOnly(true); return false;
+    }
+    const latestRevision = Number(version.revision);
+    if (!Number.isInteger(latestRevision) || latestRevision < 0) { setLeaseAccess("uncertain"); setMessage("The current draft revision could not be verified. Writes remain paused."); return false; }
+    const latestIntake = normalizedIntake((version.intake ?? {}) as Record<string, unknown>);
+    const latestCommercial = inputCommercial((version.commercial ?? {}) as Record<string, unknown>);
+    retained.revision = latestRevision; rememberDraftLease(leaseKey, retained); rememberSaved(latestIntake, latestCommercial, latestRevision);
+    setRevision(latestRevision); setIntake(latestIntake); setCommercial(latestCommercial); setReadOnly(false); setSaveState("clean"); setLeaseAccess("active"); setMessage("Editing started. Changes save automatically.");
+    return true;
+  }, [endpoint, leaseKey, markActivity, props.currentUserId, props.versionId, rememberSaved, setLeaseAccess, setSaveState]);
+  const acquireInFlight = useRef<Promise<boolean> | null>(null);
+  const acquireExclusive = useCallback(async (takeover: boolean) => {
+    if (acquireInFlight.current) await acquireInFlight.current;
+    if (!takeover && leaseRef.current && leaseAccessRef.current === "active") return true;
+    const pending = acquire(takeover);
+    acquireInFlight.current = pending;
+    try { return await pending; }
+    finally { if (acquireInFlight.current === pending) acquireInFlight.current = null; }
+  }, [acquire]);
+  const acquireExclusiveRef = useRef(acquireExclusive);
+  const restoreRetainedLeaseRef = useRef(restoreRetainedLease);
+  acquireExclusiveRef.current = acquireExclusive;
+  restoreRetainedLeaseRef.current = restoreRetainedLease;
+  const releaseHeldLease = useCallback((lease: Lease | null) => {
+    if (!lease) return;
+    const body = JSON.stringify({ versionId: props.versionId, instanceId: lease.instanceId, token: lease.token, fence: lease.fence });
+    void fetch(`${endpoint}/lease`, { method: "DELETE", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => null);
+    forgetDraftLease(leaseKey);
+  }, [endpoint, leaseKey, props.versionId]);
+  useEffect(() => {
+    editorAlive.current = true;
+    if (props.status !== "draft" || props.ownerId !== props.currentUserId) return;
+    const retained = retainedDraftLeases.get(leaseKey);
+    if (retained?.timer) { clearTimeout(retained.timer); retained.timer = null; }
+    const start = window.setTimeout(() => {
+      if (!editorAlive.current || leaseRef.current) return;
+      void (async () => {
+        if (await restoreRetainedLeaseRef.current()) return;
+        if (!editorAlive.current || leaseRef.current) return;
+        await acquireExclusiveRef.current(false);
+      })();
+    }, 0);
+    const releaseOnHide = () => { releaseHeldLease(leaseRef.current); leaseRef.current = null; };
+    window.addEventListener("pagehide", releaseOnHide);
+    return () => {
+      editorAlive.current = false;
+      window.clearTimeout(start);
+      window.removeEventListener("pagehide", releaseOnHide);
+      const current = leaseRef.current ?? retainedDraftLeases.get(leaseKey)?.lease ?? null;
+      if (!current) return;
+      rememberDraftLease(leaseKey, current);
+      const entry = retainedDraftLeases.get(leaseKey);
+      if (!entry) return;
+      entry.timer = setTimeout(() => { releaseHeldLease(entry.lease); }, 250);
+    };
+  }, [leaseKey, props.currentUserId, props.ownerId, props.status, releaseHeldLease]);
   useEffect(() => {
     if (leaseRef.current || dirtyRef.current || !readOnly) return;
     setIntake(normalizedIntake(props.initialIntake)); setCommercial(inputCommercial(props.initialCommercial)); setRevision(props.initialRevision);
@@ -143,7 +227,9 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
       if (!response) { setLeaseAccess("uncertain"); if (dirtyRef.current) setSaveState("uncertain"); setMessage("The lease check could not reach the server. No save is claimed; reconnect and verify access before retrying."); return; }
       if (!response.ok) {
         if (response.status !== 401 && response.status !== 404 && response.status !== 409) { setLeaseAccess("uncertain"); if (dirtyRef.current) setSaveState("uncertain"); setMessage("The lease check could not be confirmed. No save is claimed; retry the access check when the server is available."); return; }
-        loseLease("The server confirmed that this editing lease expired or was replaced."); return;
+        await loseLease("The server confirmed that this editing lease expired or was replaced.");
+        if (editorAlive.current) await acquireExclusiveRef.current(false);
+        return;
       }
     }, 30_000);
     return () => clearInterval(timer);
@@ -182,7 +268,9 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
       if (!heartbeat) { setSaveState(dirtyRef.current ? "uncertain" : "clean"); setMessage("The lease check did not reach the server. Your draft was not saved; try again when connected."); return; }
       if (!heartbeat.ok) {
         if (heartbeat.status !== 401 && heartbeat.status !== 404 && heartbeat.status !== 409) { setSaveState(dirtyRef.current ? "uncertain" : "clean"); setMessage("The server could not confirm the lease. Your draft was not saved; try the access check again."); return; }
-        loseLease("The server confirmed that this editing lease expired or was replaced."); return;
+        await loseLease("The server confirmed that this editing lease expired or was replaced.");
+        if (editorAlive.current) await acquireExclusiveRef.current(false);
+        return;
       }
       const latestResponse = await boundedFetch(endpoint, { cache: "no-store" });
       if (!latestResponse) { setSaveState(dirtyRef.current ? "uncertain" : "clean"); setMessage("Lease verified, but the latest saved revision could not be loaded. Retry the check before saving."); return; }
@@ -198,17 +286,17 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
       setLeaseAccess("active");
       if (latestRevision > current.revision) {
         if (!dirtyRef.current || sameDraft(intake, commercial, (latestVersion.intake ?? {}) as Record<string, unknown>, (latestVersion.commercial ?? {}) as Record<string, unknown>)) {
-          const nextSavedIntake = normalizedIntake((latestVersion.intake ?? {}) as Record<string, unknown>); const nextSavedCommercial = inputCommercial((latestVersion.commercial ?? {}) as Record<string, unknown>); current.revision = latestRevision; setRevision(latestRevision); setIntake(nextSavedIntake); setCommercial(nextSavedCommercial); rememberSaved(nextSavedIntake, nextSavedCommercial, latestRevision); dirtyRef.current = false; setHasUnsaved(false); setRecoveryText(""); setReadOnly(false); setSaveState("clean"); setSavedAt(String(latestVersion.updated_at ?? "")); setMessage("The earlier save is confirmed in the latest committed revision. No duplicate write was made."); router.refresh(); return;
+          const nextSavedIntake = normalizedIntake((latestVersion.intake ?? {}) as Record<string, unknown>); const nextSavedCommercial = inputCommercial((latestVersion.commercial ?? {}) as Record<string, unknown>); current.revision = latestRevision; setRevision(latestRevision); setIntake(nextSavedIntake); setCommercial(nextSavedCommercial); rememberSaved(nextSavedIntake, nextSavedCommercial, latestRevision); dirtyRef.current = false; setHasUnsaved(false); setRecoveryText(""); setReadOnly(false); setSaveState("clean"); setSavedAt(String(latestVersion.updated_at ?? "")); setMessage("The earlier save is confirmed in the latest committed revision. No duplicate write was made."); return;
         }
         setSaveState("conflict"); setMessage("A newer committed revision differs from your unsaved text. No overwrite was attempted. Copy your changes or load the latest draft to compare."); return;
       }
       if (latestRevision < current.revision) { setReadOnly(true); setSaveState(dirtyRef.current ? "conflict" : "clean"); setMessage("The server revision is older than this lease checkpoint. No save was attempted; reload the latest committed draft."); return; }
       if (!dirtyRef.current || sameDraft(intake, commercial, (latestVersion.intake ?? {}) as Record<string, unknown>, (latestVersion.commercial ?? {}) as Record<string, unknown>)) {
-        const nextSavedIntake = normalizedIntake((latestVersion.intake ?? {}) as Record<string, unknown>); const nextSavedCommercial = inputCommercial((latestVersion.commercial ?? {}) as Record<string, unknown>); rememberSaved(nextSavedIntake, nextSavedCommercial, latestRevision); setIntake(nextSavedIntake); setCommercial(nextSavedCommercial); current.revision = latestRevision; setRevision(latestRevision); dirtyRef.current = false; setHasUnsaved(false); setRecoveryText(""); setReadOnly(false); setSaveState("clean"); setSavedAt(String(latestVersion.updated_at ?? "")); setMessage("The current fields already match the committed draft."); router.refresh(); return;
+        const nextSavedIntake = normalizedIntake((latestVersion.intake ?? {}) as Record<string, unknown>); const nextSavedCommercial = inputCommercial((latestVersion.commercial ?? {}) as Record<string, unknown>); rememberSaved(nextSavedIntake, nextSavedCommercial, latestRevision); setIntake(nextSavedIntake); setCommercial(nextSavedCommercial); current.revision = latestRevision; setRevision(latestRevision); dirtyRef.current = false; setHasUnsaved(false); setRecoveryText(""); setReadOnly(false); setSaveState("clean"); setSavedAt(String(latestVersion.updated_at ?? "")); setMessage("The current fields already match the committed draft."); return;
       }
       setReadOnly(false); setSaveState("dirty"); setMessage("Lease and revision verified. Retrying this draft with the current revision check."); await save();
     } finally { setRevalidating(false); }
-  }, [commercial, endpoint, intake, loseLease, networkOnline, props.versionId, rememberSaved, revalidating, router, save, setLeaseAccess, setSaveState]);
+  }, [commercial, endpoint, intake, loseLease, networkOnline, props.versionId, rememberSaved, revalidating, save, setLeaseAccess, setSaveState]);
 
   const loadLatest = useCallback(async () => {
     if (!networkOnline || !navigator.onLine) { setMessage("Reconnect before loading the latest committed draft."); return; }
@@ -230,8 +318,28 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
   async function archive() { if (!confirm(dirtyRef.current || sectionUnsavedRef.current ? "Archive this draft and discard its unsaved in-memory changes?" : "Archive this draft? The current edit lease will be revoked.")) return; const r = await fetch(endpoint, { method: "DELETE" }); const d = await r.json(); if (!r.ok) setMessage(d.error ?? "Archive failed."); else loseLease("Draft archived and editing stopped."); }
   async function releaseLease() { if (!lease) return; if ((dirtyRef.current || sectionUnsavedRef.current) && !confirm("Release the lease and discard unsaved changes? Copy them first if you need them.")) return; const r = await fetch(`${endpoint}/lease`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, instanceId: lease.instanceId, token: lease.token, fence: lease.fence }) }).catch(() => null); if (!r?.ok) { setLeaseAccess("uncertain"); setMessage("Lease release could not be confirmed. Verify access before continuing."); return; } loseLease("Edit lease released."); }
   async function refreshFiles() { const r = await fetch(`${endpoint}/files`, { cache: "no-store" }); const d = await r.json().catch(() => ({})); if (r.ok) setFiles(d.files); }
-  async function uploadFile(file?: File) { if (!file || !lease) return; if (files.length >= 5) { setFileMessage("Remove a file before adding another; drafts allow five supporting files."); return; } setFileMessage("Uploading privately and extracting bounded text…"); const body = new FormData(); body.set("file", file); body.set("versionId", props.versionId); body.set("instanceId", lease.instanceId); body.set("token", lease.token); body.set("fence", String(lease.fence)); body.set("ownerEpoch", String(lease.ownerEpoch)); const r = await fetch(`${endpoint}/files`, { method: "POST", body }).catch(() => null); const d = await r?.json().catch(() => ({})); if (!r?.ok) { setFileMessage(d?.error ?? "Upload failed. Any reserved record remains visible for cleanup."); await refreshFiles(); return; } setFiles((current) => [...current, { id: d.fileId, original_name: d.name, state: "ready", extraction_error: null, byte_size: file.size }]); setFileMessage("File stored privately and text extraction completed."); }
-  async function removeFile(fileId: string) { if (!lease || !confirm("Remove this supporting file from the draft?")) return; const r = await fetch(`${endpoint}/files/${fileId}`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, instanceId: lease.instanceId, token: lease.token, fence: lease.fence, ownerEpoch: lease.ownerEpoch }) }); const d = await r.json(); if (!r.ok) setFileMessage(d.error ?? "File removal failed; its record was retained."); else { setFiles((current) => current.filter((file) => file.id !== fileId)); setFileMessage("File and metadata removed."); } }
+  function leasePayload() { const current = leaseRef.current; if (!current) return null; return { versionId: props.versionId, instanceId: current.instanceId, token: current.token, fence: current.fence, ownerEpoch: current.ownerEpoch }; }
+  async function uploadFiles(selected: File[]) {
+    if (!selected.length) return;
+    if (!leaseRef.current) { setFileMessage("Start editing to upload supporting files."); return; }
+    const messages: string[] = [];
+    let slotCount = occupyingAttachmentCount(files);
+    for (const file of selected) {
+      const issue = clientUploadIssue(file, slotCount);
+      if (issue) { messages.push(`${file.name}: ${issue}`); continue; }
+      setFileMessage(`Uploading ${file.name}…`);
+      const body = new FormData(); const lease = leasePayload(); if (!lease) { messages.push("Start editing to upload supporting files."); break; }
+      body.set("file", file); body.set("versionId", lease.versionId); body.set("instanceId", lease.instanceId); body.set("token", lease.token); body.set("fence", String(lease.fence)); body.set("ownerEpoch", String(lease.ownerEpoch));
+      const r = await fetch(`${endpoint}/files`, { method: "POST", body }).catch(() => null); const d = await r?.json().catch(() => ({}));
+      if (!r?.ok) messages.push(`${file.name}: ${d?.error ?? "Upload failed. Other files were left unchanged."}`);
+      else { messages.push(`${file.name}: Ready`); slotCount += 1; }
+      await refreshFiles();
+    }
+    setFileMessage(messages.join(" "));
+  }
+  async function removeFile(fileId: string) { const lease = leasePayload(); if (!lease) { setFileMessage("Start editing to remove a supporting file."); return; } if (!confirm("Remove this supporting file from the draft?")) return; const r = await fetch(`${endpoint}/files/${fileId}`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(lease) }); const d = await r.json().catch(() => ({})); if (!r.ok) setFileMessage(d.error ?? "File removal failed; its record was retained."); else { setFiles((current) => current.filter((file) => file.id !== fileId)); setFileMessage("File removed."); await refreshFiles(); } }
+  async function toggleInclude(fileId: string, include: boolean) { const lease = leasePayload(); if (!lease) { setFileMessage("Start editing to change document inclusion."); return; } const r = await fetch(`${endpoint}/files/${fileId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...lease, include }) }); const d = await r.json().catch(() => ({})); if (!r.ok) setFileMessage(d.error ?? "Inclusion could not be saved."); else { setFiles((current) => current.map((file) => file.id === fileId ? { ...file, include_in_generation: include } : file)); setFileMessage(include ? "Document included for proposal generation." : "Document excluded from proposal generation."); } }
+  async function retryFile(fileId: string) { const lease = leasePayload(); if (!lease) { setFileMessage("Start editing to retry extraction."); return; } setFileMessage("Retrying text extraction…"); const r = await fetch(`${endpoint}/files/${fileId}/retry`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(lease) }); const d = await r.json().catch(() => ({})); await refreshFiles(); setFileMessage(r.ok ? "Text extraction completed." : d.error ?? "Extraction retry failed."); }
   function updateCommercial(next: Commercial) { markEdited(); setCommercial(next); if (attemptedStep === intakeStep) setStepIssues(validateIntakeStep(intakeStep, intake, next, files)); }
   function applyImportedIntake(nextIntake: Record<string, string>, nextCommercial: Record<string, unknown> | null) {
     markEdited();
@@ -333,6 +441,7 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
     if (!response?.ok) return null;
     const data = await response.json().catch(() => null);
     if (!data || !Array.isArray(data.operations) || !Array.isArray(data.candidates)) return null;
+    generationOperationsRef.current = data.operations;
     setGenerationOperations(data.operations);
     setGenerationCandidates(data.candidates);
     if (!recoveredGeneration.current && shouldRecoverIntakeGeneration(data.operations, data.candidates)) {
@@ -340,30 +449,36 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
       setTab("intake");
       setIntakeStep(5);
       setSupportingStepAcknowledged(true);
+      setGenerationModalDismissed(false);
     }
     return data as { operations: GenerationOperationView[]; candidates: GenerationCandidateView[] };
   }, [endpoint]);
   useEffect(() => {
     const initial = window.setTimeout(() => { void loadGeneration(); }, 0);
     const timer = window.setInterval(() => {
-      if (generationOperations.some((operation) => isGenerationBusy(operation.status))) void loadGeneration();
+      if (generationLock.current || generationOperationsRef.current.some((operation) => isGenerationBusy(operation.status))) void loadGeneration();
     }, 1500);
     return () => { window.clearTimeout(initial); window.clearInterval(timer); };
-  }, [generationOperations, loadGeneration]);
+  }, [loadGeneration]);
   const recoveredGenerationPhase = intakeGenerationPhase(generationOperations, generationCandidates);
-  const generationPhase = generationStarting ? "loading" : generationRequestError && recoveredGenerationPhase === "idle" ? "failure" : recoveredGenerationPhase;
+  const generationPhase = generationStarting || recoveredGenerationPhase === "loading" ? "loading" : generationRequestError ? "failure" : recoveredGenerationPhase;
   const latestGeneration = latestFullGeneration(generationOperations);
   const busyGenerationStatus = latestGeneration?.status ?? generationOperations.find((operation) => isGenerationBusy(operation.status))?.status;
-  const generationMessage = generationPhase === "loading"
-    ? generationProgressMessage(generationStarting && !isGenerationBusy(busyGenerationStatus) ? "queued" : busyGenerationStatus)
-    : generationPhase === "failure"
-      ? (generationRequestError && recoveredGenerationPhase === "idle" ? generationRequestError : generationFailureMessage(latestGeneration))
-      : generationPhase === "success"
-        ? "Your proposal is ready for review!"
-        : generationRequestError;
+  const generationMessage = generationPhase === "failure"
+    ? (generationRequestError || generationFailureMessage(latestGeneration))
+    : generationRequestError;
+  const currentGenerationStage = generationStageIndex({
+    starting: generationStarting,
+    status: busyGenerationStatus,
+    providerStartedAt: latestGeneration?.provider_started_at,
+    candidateId: latestGeneration?.candidate_id,
+    hasPendingCandidate: generationPhase === "success",
+  });
+  const generationModalOpen = !generationModalDismissed && (generationStarting || generationPhase === "loading" || generationPhase === "success" || generationPhase === "failure");
   async function generateProposal() {
     if (generationLock.current || generationStarting || generationOperations.some((operation) => isGenerationBusy(operation.status))) {
       setIntakeStep(5);
+      setGenerationModalDismissed(false);
       return;
     }
     const invalid = firstInvalidIntakeStep(intake, commercial, files);
@@ -375,27 +490,42 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
       setMessage(invalid ? "Complete and save the required intake steps before generating." : "Continue from supporting material before generating. Documents remain optional.");
       return;
     }
-    if (!leaseRef.current || leaseAccess !== "active" || fieldsDisabled || sectionUnsavedRef.current) {
-      setGenerationRequestError("Save all pending edits and confirm editing access before generation.");
-      return;
-    }
     generationLock.current = true;
     setGenerationStarting(true);
     setGenerationRequestError("");
+    setGenerationModalDismissed(false);
+    setIntakeStep(5);
     try {
+      if (!leaseRef.current || leaseAccessRef.current !== "active") {
+        const acquired = await acquireExclusive(false);
+        if (!acquired || !leaseRef.current || leaseAccessRef.current !== "active") {
+          setGenerationRequestError("Editing access is required before generation. If another session holds this draft, take over editing. The saved draft was not changed.");
+          return;
+        }
+      }
+      if (sectionUnsavedRef.current) { setGenerationRequestError("Save proposal section edits before generating."); return; }
       const saved = dirtyRef.current ? await save() : true;
       if (!saved || !leaseRef.current) { setGenerationRequestError("Save this draft before generating."); return; }
       const current = leaseRef.current;
-      const response = await boundedFetch(`${endpoint}/generate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, instanceId: current.instanceId, token: current.token, fence: current.fence, ownerEpoch: current.ownerEpoch, expectedRevision: current.revision, requestKey: crypto.randomUUID(), kind: "generate_full", editorialInstruction: "" }) });
+      if (!generationRequestKey.current) generationRequestKey.current = crypto.randomUUID();
+      const response = await boundedFetch(`${endpoint}/generate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, instanceId: current.instanceId, token: current.token, fence: current.fence, ownerEpoch: current.ownerEpoch, expectedRevision: current.revision, requestKey: generationRequestKey.current, kind: "generate_full", editorialInstruction: "" }) });
       const data = await response?.json().catch(() => ({}));
-      if (!response?.ok) {
+      if (!response) {
+        setGenerationRequestError("The generation request could not be confirmed. Check the status before trying again.");
+        await loadGeneration();
+        return;
+      }
+      if (!response.ok) {
+        generationRequestKey.current = null;
         const error = data?.error ?? "Generation could not be queued. No proposal content was changed.";
         setGenerationRequestError(error);
         return;
       }
+      generationRequestKey.current = null;
       await loadGeneration();
     } finally { generationLock.current = false; setGenerationStarting(false); }
   }
+  useEffect(() => { void refreshFiles(); }, [endpoint]);
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!dirtyRef.current && !sectionUnsavedRef.current) return;
@@ -422,8 +552,8 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
       </div>
       <div className="hero-actions">
         <span className={`save-badge${saveState === "dirty" || hasPendingChanges ? " is-unsaved" : ""}${!lease && readOnly ? " is-readonly" : ""}`}>{readOnly && hasUnsaved ? saveLabel : readOnly && !lease ? "Read-only · editing has not started" : saveLabel}</span>
-        {props.ownerId === props.currentUserId && props.status === "draft" && !lease && <button type="button" className="primary-button" disabled={!networkOnline || revalidating} onClick={() => void acquire(false)}>{hasUnsaved ? "Resume editing" : "Start editing"}</button>}
-        {needsTakeover && <button type="button" className="secondary-button" onClick={() => { if (confirm("Take over this owner's other tab? Any unsaved changes in that tab may be lost.")) void acquire(true); }}>Take over editing</button>}
+        {props.ownerId === props.currentUserId && props.status === "draft" && !lease && <button type="button" className="primary-button" disabled={!networkOnline || revalidating} onClick={() => void acquireExclusive(false)}>{hasUnsaved ? "Resume editing" : "Start editing"}</button>}
+        {needsTakeover && <button type="button" className="secondary-button" onClick={() => { if (confirm("Take over editing from the other session? Any unsaved changes in that session may be lost.")) void acquireExclusive(true); }}>Take over editing</button>}
         {lease && leaseAccess === "active" && <button type="button" className="secondary-button" onClick={() => void releaseLease()}>Stop editing</button>}
         {lease && leaseAccess !== "active" && <button type="button" className="primary-button" disabled={!networkOnline || revalidating} onClick={() => void retrySave()}>{revalidating ? "Checking access…" : "Verify editing access"}</button>}
         {props.status === "draft" && props.ownerId === props.currentUserId && <button type="button" className={lease ? "secondary-button" : "quiet-button"} onClick={() => changeTab("review")}>Submit for review</button>}
@@ -441,7 +571,7 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
     <div className="workspace-tabs" role="tablist" aria-label="Proposal workspace">
       {([["intake", "Intake"], ["editor", "Editor"], ["review", "Review"], ["delivery", "Delivery"], ["history", "History"]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "is-active" : ""} onClick={() => changeTab(id)}>{label}</button>)}
     </div>
-    {tab === "intake" && <IntakeWizard orgId={props.orgId} proposalId={props.proposalId} step={intakeStep} onStep={changeStep} intake={intake} commercial={commercial} savedIntake={savedIntake} savedCommercial={savedCommercial} supportingStepAcknowledged={supportingStepAcknowledged} disabled={fieldsDisabled} canSave={!fieldsDisabled} files={files} fileMessage={fileMessage} issues={stepIssues} generationPhase={generationPhase} generationMessage={generationMessage} generationBusy={generationStarting || generationOperations.some((operation) => isGenerationBusy(operation.status))} canGenerate={!fieldsDisabled && Boolean(lease) && leaseAccess === "active" && !sectionUnsaved && supportingStepAcknowledged && firstInvalidIntakeStep(intake, commercial, files) === null} onIntake={updateIntake} onCommercial={updateCommercial} onSaveContinue={() => void continueFromStep()} onContinueWithoutDocuments={() => void continueFromStep(true)} onUpload={(file) => void uploadFile(file)} onRemoveFile={(fileId) => void removeFile(fileId)} onGenerate={() => void generateProposal()} onOpenEditor={() => changeTab("editor")} onImport={applyImportedIntake} />}
+    {tab === "intake" && <IntakeWizard orgId={props.orgId} proposalId={props.proposalId} step={intakeStep} onStep={changeStep} intake={intake} commercial={commercial} savedIntake={savedIntake} savedCommercial={savedCommercial} supportingStepAcknowledged={supportingStepAcknowledged} disabled={fieldsDisabled} canSave={!fieldsDisabled} files={files} fileMessage={fileMessage} issues={stepIssues} generationPhase={generationPhase} generationMessage={generationMessage} generationBusy={generationStarting || generationOperations.some((operation) => isGenerationBusy(operation.status))} generationStageIndex={currentGenerationStage} generationUnknown={latestGeneration?.status === "unknown" || generationRequestError.includes("could not be confirmed")} canRetryGeneration={latestGeneration?.status !== "unknown" && !generationRequestError.includes("could not be confirmed") && canRetryGeneration(latestGeneration, generationRequestError)} canGenerate={supportingStepAcknowledged && firstInvalidIntakeStep(intake, commercial, files) === null} needsTakeover={needsTakeover} generationModalOpen={generationModalOpen} onIntake={updateIntake} onCommercial={updateCommercial} onSaveContinue={() => void continueFromStep()} onContinueWithoutDocuments={() => void continueFromStep(true)} onUpload={(selected) => void uploadFiles(selected)} onRemoveFile={(fileId) => void removeFile(fileId)} onToggleInclude={(fileId, include) => void toggleInclude(fileId, include)} onRetryFile={(fileId) => void retryFile(fileId)} onGenerate={() => void generateProposal()} onOpenEditor={() => { setGenerationModalDismissed(true); changeTab("editor"); }} onTakeover={() => { if (confirm("Take over editing from the other session? Any unsaved changes in that session may be lost.")) void acquireExclusive(true); }} onCheckGeneration={() => { setGenerationRequestError(""); void loadGeneration(); }} onCloseGeneration={() => { setGenerationModalDismissed(true); setGenerationRequestError(""); }} onImport={applyImportedIntake} />}
     {tab === "editor" && <GenerationPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} initialDocument={props.initialDocument} revision={revision} lease={lease} leaseActive={leaseAccess === "active" && networkOnline} disabled={fieldsDisabled || hasUnsaved} files={files} gaps={props.gaps ?? []} intake={intake} commercial={commercial} onRevision={(next) => { setRevision(next); persistedDraftRef.current = { ...persistedDraftRef.current, revision: next }; if (leaseRef.current) leaseRef.current.revision = next; }} onUnsavedChange={markSectionUnsaved} onOpenIntake={() => { changeTab("intake"); setIntakeStep(3); }} />}
     {tab === "review" && <div className="review-layout"><section className="document-preview"><h2>Draft preview</h2>{(props.initialDocument.sections ?? []).length ? props.initialDocument.sections.map((section) => <article key={section.key}><h3>{section.key.replaceAll("_", " ")}</h3><p>{section.body}</p></article>) : <p className="empty-state">Generate and accept proposal sections before submitting.</p>}</section><aside>{props.status === "draft" && props.ownerId === props.currentUserId ? <SubmissionPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} revision={revision} ownerEpoch={props.ownerEpoch} lease={lease} canSubmit={canSubmit} pendingChanges={hasUnsaved || sectionUnsaved} /> : <section className="team-section"><h2>Review</h2><p>Only the assigned owner can submit this draft.</p></section>}</aside></div>}
     {tab === "delivery" && <div className="review-layout"><section className="team-section"><h2>Delivery</h2></section><aside>{props.status === "draft" && props.ownerId === props.currentUserId && <DeliveryPreferencesPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} contactEmail={props.contactEmail} lease={lease} leaseActive={leaseAccess === "active" && networkOnline} canSave={!hasUnsaved && !sectionUnsaved && saveState === "clean"} revision={revision} onRevision={(next) => { setRevision(next); persistedDraftRef.current = { ...persistedDraftRef.current, revision: next }; if (leaseRef.current) leaseRef.current.revision = next; setLease((current) => current ? { ...current, revision: next } : current); }} />}</aside></div>}

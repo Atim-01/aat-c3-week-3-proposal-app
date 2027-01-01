@@ -11,7 +11,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ org
   const [{ data: version }, { data: client }, { data: files }] = await Promise.all([
     context.supabase.from("proposal_versions").select("id,version_no,revision,intake,commercial,proposal_document,updated_at").eq("org_id", orgId).eq("proposal_id", proposalId).eq("id", proposal.current_version_id).maybeSingle(),
     context.supabase.from("clients").select("id,company_name,contact_name,contact_email").eq("org_id", orgId).eq("id", proposal.client_id).maybeSingle(),
-    context.supabase.from("supporting_files").select("id,original_name,mime_type,byte_size,state,extraction_error,created_at").eq("org_id", orgId).eq("proposal_id", proposalId).eq("version_id", proposal.current_version_id).order("created_at"),
+    context.supabase.from("supporting_files").select("id,original_name,mime_type,byte_size,state,extraction_error,include_in_generation,created_at").eq("org_id", orgId).eq("proposal_id", proposalId).eq("version_id", proposal.current_version_id).order("created_at"),
   ]);
   if (!version) return privateJson({ error: "Current draft version unavailable." }, 404);
   const canReassign = context.member.role === "owner" || context.member.role === "admin";

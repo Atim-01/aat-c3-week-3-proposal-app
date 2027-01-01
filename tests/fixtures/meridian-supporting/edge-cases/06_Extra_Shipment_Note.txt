@@ -1,0 +1,1 @@
+MF-EXTRA-06: Client requests a shipment-level report for each delivered consignment. This is an additional synthetic upload for the file-count limit test.

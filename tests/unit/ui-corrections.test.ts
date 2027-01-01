@@ -2,12 +2,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { dashboardErrorResponse } from "../../src/lib/dashboard/errors";
+import { dashboardGreeting } from "../../src/lib/dashboard/greeting";
 import { dashboardMetricsForRole, visibleDashboardMetrics } from "../../src/lib/dashboard/metrics";
 import { InvitationEmailError, sendInvitationEmail } from "../../src/lib/invitations/email";
 
 test("dashboard permission errors remain denied and infrastructure errors are retryable", () => {
   assert.deepEqual(dashboardErrorResponse("42501"), { status: 403, error: "You don't have access to these workspace statistics." });
   assert.deepEqual(dashboardErrorResponse("42P01"), { status: 503, error: "Workspace statistics are temporarily unavailable." });
+});
+
+test("dashboard greeting follows the local time of day", () => {
+  assert.equal(dashboardGreeting(new Date("2027-01-01T08:15:00")), "Good morning");
+  assert.equal(dashboardGreeting(new Date("2027-01-01T16:05:00")), "Good afternoon");
+  assert.equal(dashboardGreeting(new Date("2027-01-01T19:30:00")), "Good evening");
 });
 
 test("each role shows four clear dashboard cards using existing statistic keys", () => {

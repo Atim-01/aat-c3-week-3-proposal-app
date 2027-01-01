@@ -1,3 +1,12 @@
+export function SparkleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3.2 13.4 8l4.8 1.4L13.4 10.8 12 15.6 10.6 10.8 5.8 9.4 10.6 8Z" />
+      <path d="M18.2 14.2 19 16.6l2.4.8-2.4.8-.8 2.4-.8-2.4-2.4-.8 2.4-.8Z" />
+    </svg>
+  );
+}
+
 export function PenIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

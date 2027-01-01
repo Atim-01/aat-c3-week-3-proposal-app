@@ -53,7 +53,7 @@ See [the Phase 4 setup and validation runbook](docs/phase4-setup-and-validation.
 
 Phase 5 keeps the existing interface and adds a frozen recipient/message snapshot, explicit external-delivery recording, a durable mock email intent/outbox/worker path, safe unknown-outcome resolution, and a role-scoped operations view. The email worker is synthetic only: it does not contact a mail provider. Export/download does not release a proposal. A proposal becomes `released` only after a synthetic provider acceptance or an authorized, explicitly confirmed external-delivery record. Provider acceptance is not proof of client receipt.
 
-The dedicated Phase 5 test stack is `proposal-platform-phase5-replay-20261231` at Supabase API `http://127.0.0.1:57341`, database port `57342`, app `http://127.0.0.1:3002`, and local Inngest `http://127.0.0.1:8289`. Its guarded script verifies the project ID, active API/database target, Docker label, all 16 prior migration fingerprints and exact 22-migration replay before synthetic writes. It resets only that named disposable project.
+The dedicated Phase 5 test stack is `proposal-platform-phase5-replay-20261231` at Supabase API `http://127.0.0.1:57341`, database port `57342`, browser app `http://localhost:3002`, and local Inngest `http://127.0.0.1:8289`. Its guarded script verifies the project ID, active API/database target, Docker label, all 16 prior migration fingerprints and exact 22-migration replay before synthetic writes. It resets only that named disposable project.
 
 ```powershell
 npm.cmd run test:phase5:unit
@@ -61,7 +61,7 @@ npm.cmd run test:phase5:integration
 npm.cmd run build:phase5:local
 ```
 
-Use `npm.cmd run dev:phase5:local` to start the existing app on port 3002 with process-only local Supabase settings, mock AI, local Inngest and live email disabled. In a second terminal run `npm.cmd run inngest:dev:phase5`. Both commands fail closed if the isolated Supabase identity/target or app ports are wrong. They do not read or replace `.env.local`.
+Use `npm.cmd run dev:phase5:local` to start the existing app on port 3002 with process-only local Supabase settings, mock AI, local Inngest and live email disabled. Open `http://localhost:3002`. In a second terminal run `npm.cmd run inngest:dev:phase5`. Both commands fail closed if the isolated Supabase identity/target or app ports are wrong. They do not read or replace `.env.local`. Supabase, Inngest and Mailpit stay on their existing `127.0.0.1` ports.
 
 See [the Phase 5 setup and validation runbook](docs/phase5-setup-and-validation.md), [the hosted and final-release gates](docs/phase5-hosted-and-release-validation.md), and [the T01–T07 / edge-case evidence matrix](docs/phase5-evidence-matrix.md). Phase 5 is a local implementation checkpoint, not deployed acceptance. No hosted Phase 3–5 migrations, real Claude request, real email, Inngest Cloud event, or deployment is included.
 

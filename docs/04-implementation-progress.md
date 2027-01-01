@@ -845,3 +845,75 @@ Intake now validates each step before continue, shows required-field asterisks a
 | `npm.cmd run lint` | Passed | After intake and generation UI changes. |
 | Full integration suite | Not run | Focused intake/generation UX only. |
 | Live Claude | Not run | Phase 5 local launcher kept `AI_PROVIDER=mock`. |
+
+## Localhost browser URL and targeted performance (2027-01-01)
+
+The Phase 5 local development app now uses `http://localhost:3002` as the browser origin. `APP_URL`, invitation links, auth callbacks and the Auth site URL follow that origin. The Next.js process listens on dual-stack loopback so `localhost` and the existing Inngest SDK URL `http://127.0.0.1:3002/api/inngest` both reach the app. Supabase API `127.0.0.1:57341`, database `57342`, Inngest `8289` and Mailpit `57344` were left unchanged. The dedicated Phase 5 stack was stopped and started without a reset so Auth could load the new site URL; existing users, organizations and proposals remained.
+
+Targeted performance changes: workspace pages reuse one request-scoped auth/org/membership lookup; overview statistics and recent proposals load on the server; generation polling no longer recreates its interval on every status update; approved-delivery status polls only while a PDF export is queued or running; `/api/inngest` skips the session-refresh proxy; PDF/DOCX libraries stay external to the server bundle. First Turbopack compiles remain slow on this machine, and one Turbopack internal panic required an app restart. Authenticated workspace navigation was not rechecked in this pass because no local session credentials were used.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| `http://localhost:3002/login`, `/register`, `/forgot-password`, `/accept-invitation` | Passed | Browser and HTTP 200 on the standardized origin. |
+| Localhost origin login POST | Passed | Invalid credentials returned 401 after origin acceptance. `http://127.0.0.1:3002` Origin returned 403. |
+| Inngest SDK on `127.0.0.1:3002/api/inngest` | Passed | Existing worker continued to receive 200/206 responses. |
+| Phase 5 Auth site URL | Passed | `GOTRUE_SITE_URL=http://localhost:3002`; callback allow-list includes localhost and 127.0.0.1. |
+| Phase 5 data after stop/start | Passed | 45 users, 20 organizations, 41 proposals remained. No reset. |
+| `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
+| `npm.cmd run lint` | Passed | After dashboard retry-state lint fix. |
+| `npm.cmd run test:phase2:recovery` | Passed, 9/9 | Invitation origin helper and recovery decisions. |
+| `npm.cmd run test:ui-corrections` | Passed, 7/7 | Existing UI correction checks. |
+| Authenticated workspace browser flow | Not run | No local account password was used. |
+| Full integration suite | Not run | User requested this pass skip the full suite. |
+| Live Claude | Not run | Phase 5 local launcher kept `AI_PROVIDER=mock`. |
+
+## Supporting material correction (2027-01-01)
+
+Targeted fix of the intake Supporting material step. Authentication, dashboards, approval, commercial validation and unrelated pages were left unchanged. No database reset. Additive migration `20270101140000_supporting_file_inclusion.sql` was applied to the verified Phase 5 local database `proposal-platform-phase5-replay-20261231`.
+
+**Causes found**
+
+- Valid PDFs failed in the Next.js app because Turbopack rewrote `require.resolve("pdfjs-dist/package.json")` into a non-filesystem path, so PDF.js could not load `pdf.worker.mjs`. The upload handler then stored a generic extraction failure.
+- Image-only PDFs produced empty text. After the worker fix they needed an explicit no-readable-text rejection.
+- Whitespace-only TXT was marked Ready because extracted text was not trimmed, and PostgreSQL `btrim()` does not treat tabs/newlines as empty.
+- The file input accepted one file, was not reset after each attempt, and failed rows counted toward the 5-file cap.
+- Inclusion was static text with no persisted preference. Generation context included every ready extract.
+- Failed files always showed Download even though download is limited to ready stored objects. Removal existed in the API but was not exposed, and missing storage objects blocked cleanup.
+
+**Fixes**
+
+- Server extraction now preloads the PDF.js worker, trims text, and rejects empty content with `No readable text found. Upload a text-based version.`
+- Multi-file selection, drag-and-drop, input reset, 5-file / 10 MB limits, and slot counting that ignores failed files.
+- Persisted Include checkbox; only ready, included, non-empty extracts enter generation context.
+- Ready files: Download and Remove. Failed files: reason, Retry, Remove. Download is hidden when the stored object is missing.
+- Upload controls stay disabled until editing starts.
+
+**Verification**
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `node --conditions=react-server --import tsx --test tests/unit/supporting-material.test.ts tests/unit/intake-steps.test.ts` | Passed, 9/9 | Mock / local extraction only |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| Live Meridian pack against `http://localhost:3002` | Passed: extractable PDF, image-only PDF message, DOCX/TXT/MD, whitespace TXT, CSV, oversized file, sixth-file rejection, repeated upload after removal, inclusion persistence, failed-file download denial, removal | Mock AI; no Claude call |
+| Generation context SQL | Passed: excluded TXT and failed whitespace file absent; included PDF/DOCX/MD/TXT present | Database read |
+| Browser supporting-material step | Passed: optional heading, 5 of 5 count, disabled upload until editing, Include checkboxes, Ready/Failed badges, Retry/Remove, continue with a failed file | Local mock app |
+
+OCR was not added. Live Claude credits were not used. Changes remain uncommitted.
+
+## Intake Step 5 generate experience (2027-01-01)
+
+Step 5 now shows one centered Generate proposal action with a sparkle icon. Generation opens a blurred modal whose stages follow real operation state: validating, preparing documents, generating after `provider_started_at`, then validating the candidate. Success shows “Your proposal is ready!” and View proposal in editor. The pending candidate stays unaccepted until the owner explicitly accepts it. The assigned owner now acquires an editing lease on open when permitted. Refresh restores the lease when the previous grant was released; a second tab that finds another session holding the draft gets Take over editing. Generation request failures stay visible even when an earlier pending candidate exists, and a repeated identical request reuses the existing succeeded operation instead of starting another provider call.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Step 5 layout | Passed | Local mock app at `http://localhost:3002`. One centered Generate proposal button; no Back/Next or explanatory copy. |
+| Mock generation modal and success | Passed | Stages appeared from backend state. Success modal opened the editor with a pending mock candidate. Saved sections stayed empty. Accept remained explicit. |
+| Refresh lease recovery | Passed | Reload reacquired editing and restored the ready modal for the pending candidate. |
+| Second-tab lease conflict | Passed | The second tab stayed read-only and showed Take over editing. Takeover restored Generate proposal. Intake step navigation kept the lease. |
+| Generation request failure | Passed | A blocked generate POST showed Generation could not be completed, Try again and Close. No extra operation was created. Saved intake and the pending candidate were unchanged. |
+| Duplicate generation | Passed | Retry after the failed queue reused the existing mock succeeded operation. Database still had one mock operation and one pending candidate. |
+| `node --conditions=react-server --import tsx --test tests/unit/intake-steps.test.ts tests/unit/ui-corrections.test.ts tests/unit/phase3-generation.test.ts` | Passed, 27/27 | Intake, UI corrections, mock generation. |
+| `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
+| `npm.cmd run lint` | Passed with 5 existing warnings | 0 errors. |
+| Full integration suite | Not run | Focused Step 5 correction only. |
+| Live Claude | Not run | Phase 5 local launcher kept `AI_PROVIDER=mock`. |

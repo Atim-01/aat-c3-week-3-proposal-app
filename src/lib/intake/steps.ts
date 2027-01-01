@@ -65,7 +65,7 @@ function requiredFieldIssues(step: number, intake: IntakeRecord): IntakeStepIssu
 }
 
 export function supportingFilesReady(files: SupportingFileState[]): boolean {
-  return files.every((file) => file.state === "ready");
+  return files.every((file) => file.state === "ready" || file.state === "failed");
 }
 
 export function validateIntakeStep(
@@ -84,8 +84,8 @@ export function validateIntakeStep(
   issues.push(...requiredFieldIssues(step, intake));
   issues.push(...collectIntakeIssues(intake).filter((issue) => stepFields.has(issue.field as IntakeFieldKey) || (step === 1 && issue.field === "intake")));
   if (step === 3) issues.push(...collectCommercialIssues(commercialInput));
-  if (step === 4 && files.length > 0 && !supportingFilesReady(files)) {
-    issues.push({ field: "files", message: "Resolve or remove supporting documents that are not ready, or continue after they finish processing." });
+  if (step === 4 && files.some((file) => file.state === "reserved" || file.state === "removing")) {
+    issues.push({ field: "files", message: "Wait for supporting documents to finish processing before continuing." });
   }
   return uniqueIssues(issues);
 }

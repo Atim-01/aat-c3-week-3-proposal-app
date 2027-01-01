@@ -9,8 +9,17 @@ import {
   type IntakeStepIssue,
 } from "@/lib/intake/steps";
 import type { IntakeGenerationPhase } from "@/lib/proposals/generation-progress";
+import { formatFileSize, occupyingAttachmentCount, selectedGenerationCount, SUPPORTING_FILE_ACCEPT } from "@/lib/files/limits";
+import { SparkleIcon } from "@/components/action-icons";
+import { GenerationModal } from "./generation-modal";
 
-type FileRow = { id: string; original_name: string; state: string; extraction_error: string | null; byte_size: number };
+type FileRow = { id: string; original_name: string; state: string; extraction_error: string | null; byte_size: number; include_in_generation?: boolean; downloadable?: boolean; retryable?: boolean };
+
+function statusLabel(state: string) {
+  if (state === "ready") return "Ready";
+  if (state === "failed") return "Failed";
+  return "Processing";
+}
 
 function fieldError(issues: IntakeStepIssue[], field: string) {
   return issues.find((issue) => issue.field === field)?.message ?? "";
@@ -34,15 +43,25 @@ export function IntakeWizard(props: {
   generationPhase: IntakeGenerationPhase;
   generationMessage: string;
   generationBusy: boolean;
+  generationStageIndex: number;
+  generationUnknown: boolean;
+  canRetryGeneration: boolean;
   canGenerate: boolean;
+  needsTakeover: boolean;
+  generationModalOpen: boolean;
   onIntake: (key: string, value: string) => void;
   onCommercial: (value: Record<string, unknown>) => void;
   onSaveContinue: () => void | Promise<void>;
   onContinueWithoutDocuments: () => void | Promise<void>;
-  onUpload: (file?: File) => void;
+  onUpload: (files: File[]) => void;
   onRemoveFile: (fileId: string) => void;
+  onToggleInclude: (fileId: string, include: boolean) => void;
+  onRetryFile: (fileId: string) => void;
   onGenerate: () => void;
   onOpenEditor: () => void;
+  onTakeover: () => void;
+  onCheckGeneration: () => void;
+  onCloseGeneration: () => void;
   onImport: (intake: Record<string, string>, commercial: Record<string, unknown> | null) => void;
 }) {
   const completed = completedIntakeSteps({
@@ -119,60 +138,62 @@ export function IntakeWizard(props: {
         {fieldError(props.issues, "currency") ? <span className="field-error" role="alert">{fieldError(props.issues, "currency")}</span> : null}
       </div>}
       {props.step === 4 && <div className="supporting-panel">
+        <div className="supporting-heading">
+          <h2>Supporting material (optional)</h2>
+          <p className="form-hint">{occupyingAttachmentCount(props.files)} of 5 files</p>
+        </div>
         <p className="form-hint">Supporting documents are optional. You can continue without uploading files.</p>
-        <div className="upload-drop" onDragOver={(event) => { event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (!props.disabled) props.onUpload(event.dataTransfer.files?.[0]); }}>
+        {props.disabled ? <p className="status-banner is-warn">Start editing to upload, include, retry or remove supporting files.</p> : null}
+        <div className={`upload-drop${props.disabled ? " is-disabled" : ""}`} onDragOver={(event) => { event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (!props.disabled) props.onUpload(Array.from(event.dataTransfer.files ?? [])); }}>
           <strong>Drop files here or choose files</strong>
           <p>PDF, DOCX, TXT, MD · 10 MB · 5 files</p>
-          {!props.disabled && <label className="secondary-button choose-files-button">Choose files<input type="file" accept=".pdf,.docx,.txt,.md,.markdown" onChange={(event) => { props.onUpload(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>}
+          <label className={`secondary-button choose-files-button${props.disabled ? " is-disabled" : ""}`}>Choose files<input type="file" multiple accept={SUPPORTING_FILE_ACCEPT} disabled={props.disabled} onChange={(event) => { props.onUpload(Array.from(event.target.files ?? [])); event.currentTarget.value = ""; }} /></label>
         </div>
-        {props.files.length ? <div className="table-scroll"><table className="directory-table"><thead><tr><th>File</th><th>Status</th><th>Included</th><th className="is-right">Action</th></tr></thead><tbody>
-          {props.files.map((file) => <tr key={file.id}><td><strong>{file.original_name}</strong><div className="table-sub">{(file.byte_size / 1024).toFixed(0)} KB</div></td><td>{file.state}{file.extraction_error ? ` · ${file.extraction_error}` : ""}</td><td>{file.state === "ready" ? "Included" : "Not included"}</td><td className="is-right directory-actions"><a href={`/api/organizations/${props.orgId}/proposals/${props.proposalId}/files/${file.id}`}>Download</a>{!props.disabled && <button type="button" className="text-action is-danger" onClick={() => props.onRemoveFile(file.id)}>Remove</button>}</td></tr>)}
+        {props.files.length ? <div className="table-scroll"><table className="directory-table"><thead><tr><th>File</th><th>Status</th><th>Include</th><th className="is-right">Action</th></tr></thead><tbody>
+          {props.files.map((file) => {
+            const ready = file.state === "ready";
+            const failed = file.state === "failed";
+            const included = ready && file.include_in_generation !== false;
+            return <tr key={file.id}>
+              <td><strong>{file.original_name}</strong><div className="table-sub">{formatFileSize(file.byte_size)}</div></td>
+              <td><span className={`status-badge ${ready ? "accepted" : failed ? "revoked" : "pending"}`}>{statusLabel(file.state)}</span>{failed && file.extraction_error ? <div className="table-sub">{file.extraction_error}</div> : null}</td>
+              <td><label className="include-toggle"><input type="checkbox" checked={included} disabled={props.disabled || !ready} onChange={(event) => props.onToggleInclude(file.id, event.target.checked)} /><span>{ready ? "Include" : failed ? "Excluded" : "Pending"}</span></label></td>
+              <td className="is-right directory-actions">
+                {(file.downloadable ?? ready) ? <a href={`/api/organizations/${props.orgId}/proposals/${props.proposalId}/files/${file.id}`}>Download</a> : null}
+                {failed && (file.retryable ?? true) && !props.disabled ? <button type="button" className="text-action" onClick={() => props.onRetryFile(file.id)}>Retry</button> : null}
+                {!props.disabled && file.state !== "reserved" && file.state !== "removing" ? <button type="button" className="text-action is-danger" onClick={() => props.onRemoveFile(file.id)}>Remove</button> : null}
+              </td>
+            </tr>;
+          })}
         </tbody></table></div> : <p className="empty-state">No supporting files yet.</p>}
-        {props.files.some((file) => file.state !== "ready") && <p className="status-banner is-warn">One or more documents need attention.</p>}
+        <p className="form-hint">{selectedGenerationCount(props.files)} document{selectedGenerationCount(props.files) === 1 ? "" : "s"} selected for proposal generation.</p>
+        {props.files.some((file) => file.state === "failed") && <p className="status-banner is-warn">Failed documents are excluded from generation. Remove or retry them if needed. You can still continue.</p>}
         {filesError ? <p className="field-error" role="alert">{filesError}</p> : null}
         <p className="form-hint" role="status">{props.fileMessage}</p>
       </div>}
       {props.step === 5 && <div className="generation-ready">
-        {props.generationPhase === "success" ? <>
-          <h2>Your proposal is ready for review!</h2>
-          <p>Review the generated candidate in the editor. Nothing is accepted, approved or delivered until you choose those actions.</p>
-          <button type="button" className="primary-button" onClick={props.onOpenEditor}>View proposal in editor</button>
-        </> : props.generationPhase === "loading" ? <>
-          <h2>Generating your proposal</h2>
-          <div className="generation-progress" role="status" aria-live="polite">
-            <span className="generation-spinner" aria-hidden="true" />
-            <p>{props.generationMessage}</p>
-          </div>
-        </> : props.generationPhase === "failure" ? <>
-          <h2>Generation could not be completed</h2>
-          <p className="status-banner is-error" role="alert">{props.generationMessage}</p>
-          {!props.canSave
-            ? <button type="button" className="primary-button" onClick={props.onOpenEditor}>View proposal in editor</button>
-            : <button type="button" className="primary-button" disabled={!props.canGenerate || props.generationBusy} onClick={props.onGenerate}>Generate proposal</button>}
-        </> : <>
-          <h2>{props.canGenerate || !props.canSave ? "Ready to generate your proposal" : "Complete the required intake before generating"}</h2>
-          {!props.canGenerate && props.canSave && <p className="form-hint">Finish and save the required fields in the earlier steps. Supporting documents remain optional.</p>}
-          {!props.canSave && <p className="form-hint">Start editing to generate this proposal. You can still open the editor to review existing content.</p>}
-          {props.generationMessage ? <p className="form-hint" role="status">{props.generationMessage}</p> : null}
-          {!props.canSave
-            ? <button type="button" className="primary-button" onClick={props.onOpenEditor}>View proposal in editor</button>
-            : <button type="button" className="primary-button" disabled={!props.canGenerate || props.generationBusy} onClick={props.onGenerate}>Generate proposal</button>}
-        </>}
+        {props.needsTakeover
+          ? <button type="button" className="primary-button generate-proposal-button" onClick={props.onTakeover}>Take over editing</button>
+          : <button type="button" className="primary-button generate-proposal-button" disabled={props.generationBusy} onClick={props.onGenerate}><SparkleIcon />Generate proposal</button>}
       </div>}
-      <div className="wizard-actions">
+      {props.step < 5 ? <div className="wizard-actions">
         <button type="button" className="quiet-button" disabled={props.step === 1} onClick={() => props.onStep(Math.max(1, props.step - 1))}>← Back</button>
-        {props.step < 5
-          ? continueWithoutDocuments
-            ? <button type="button" className="primary-button" onClick={() => void props.onContinueWithoutDocuments()}>{props.canSave ? "Continue without documents →" : "Continue without documents →"}</button>
-            : <button type="button" className="primary-button" onClick={() => void props.onSaveContinue()}>{props.canSave ? "Save & continue →" : "Continue →"}</button>
-          : props.generationPhase === "success"
-            ? <button type="button" className="primary-button" onClick={props.onOpenEditor}>View proposal in editor</button>
-            : props.generationPhase === "loading"
-              ? <button type="button" className="primary-button" disabled>Generating…</button>
-              : !props.canSave
-              ? <button type="button" className="primary-button" onClick={props.onOpenEditor}>View editor →</button>
-              : <button type="button" className="primary-button" disabled={!props.canGenerate || props.generationBusy} onClick={props.onGenerate}>Generate proposal</button>}
-      </div>
+        {continueWithoutDocuments
+          ? <button type="button" className="primary-button" onClick={() => void props.onContinueWithoutDocuments()}>Continue without documents →</button>
+          : <button type="button" className="primary-button" onClick={() => void props.onSaveContinue()}>{props.canSave ? "Save & continue →" : "Continue →"}</button>}
+      </div> : null}
+      <GenerationModal
+        open={props.generationModalOpen}
+        phase={props.generationPhase === "success" || props.generationPhase === "failure" ? props.generationPhase : "loading"}
+        stageIndex={props.generationStageIndex}
+        error={props.generationMessage}
+        canRetry={props.canRetryGeneration}
+        unknownOutcome={props.generationUnknown}
+        onRetry={props.onGenerate}
+        onCheckStatus={props.onCheckGeneration}
+        onViewEditor={props.onOpenEditor}
+        onClose={props.onCloseGeneration}
+      />
     </section>
   );
 }

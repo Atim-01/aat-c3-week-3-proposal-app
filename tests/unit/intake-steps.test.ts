@@ -11,7 +11,10 @@ import {
   validateIntakeStep,
 } from "../../src/lib/intake/steps";
 import {
+  GENERATION_STAGES,
+  canRetryGeneration,
   generationProgressMessage,
+  generationStageIndex,
   intakeGenerationPhase,
   isGenerationBusy,
   shouldRecoverIntakeGeneration,
@@ -39,7 +42,8 @@ test("each intake step requires only its own required fields and keeps optional 
   assert.ok(validateIntakeStep(3, { ...completeIntake, estimated_pricing: "" }, defaultCommercial()).some((issue) => issue.field === "estimated_pricing"));
   assert.equal(validateIntakeStep(3, completeIntake, defaultCommercial()).length, 0);
   assert.equal(validateIntakeStep(4, completeIntake, defaultCommercial(), []).length, 0);
-  assert.ok(validateIntakeStep(4, completeIntake, defaultCommercial(), [{ id: "file-1", state: "failed" }]).some((issue) => issue.field === "files"));
+  assert.equal(validateIntakeStep(4, completeIntake, defaultCommercial(), [{ id: "file-1", state: "failed" }]).length, 0);
+  assert.ok(validateIntakeStep(4, completeIntake, defaultCommercial(), [{ id: "file-1", state: "reserved" }]).some((issue) => issue.field === "files"));
   assert.equal(firstInvalidIntakeStep(completeIntake, defaultCommercial(), []), null);
 });
 
@@ -115,23 +119,53 @@ test("generation progress uses real operation states without fabricated percenta
   assert.equal(isGenerationBusy("succeeded"), false);
   assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "running", last_error_code: null }], []), "loading");
   assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "succeeded", last_error_code: null }], [{ id: "cand-1", kind: "generate_full", state: "pending" }]), "success");
+  assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "succeeded", last_error_code: null, candidate_id: "cand-1" }], []), "loading");
   assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "failed", last_error_code: "provider_rejected" }], []), "failure");
   assert.equal(shouldRecoverIntakeGeneration([{ id: "op-1", kind: "generate_full", status: "queued", last_error_code: null }], []), true);
   assert.doesNotMatch(generationProgressMessage("running"), /%|percent/i);
+  assert.deepEqual([...GENERATION_STAGES], [
+    "Validating proposal information",
+    "Preparing supporting documents",
+    "Generating proposal sections",
+    "Validating generated proposal",
+  ]);
+  assert.equal(generationStageIndex({ starting: true, hasPendingCandidate: false }), 0);
+  assert.equal(generationStageIndex({ starting: true, status: "succeeded", hasPendingCandidate: false }), 0);
+  assert.equal(generationStageIndex({ starting: false, status: "queued", hasPendingCandidate: false }), 1);
+  assert.equal(generationStageIndex({ starting: false, status: "running", providerStartedAt: null, hasPendingCandidate: false }), 1);
+  assert.equal(generationStageIndex({ starting: false, status: "running", providerStartedAt: "2027-01-01T00:00:00.000Z", hasPendingCandidate: false }), 2);
+  assert.equal(generationStageIndex({ starting: false, status: "succeeded", candidateId: "cand-1", hasPendingCandidate: false }), 3);
+  assert.equal(generationStageIndex({ starting: false, status: "succeeded", hasPendingCandidate: true }), 4);
+  assert.equal(canRetryGeneration({ id: "op-1", kind: "generate_full", status: "unknown", last_error_code: null }, ""), false);
+  assert.equal(canRetryGeneration({ id: "op-1", kind: "generate_full", status: "failed", last_error_code: "provider_rejected" }, ""), true);
 });
 
 test("intake wizard markup requires step validation and a focused generate experience", () => {
   const wizard = readFileSync(new URL("../../src/app/[workspace]/proposals/[proposalId]/intake-wizard.tsx", import.meta.url), "utf8");
+  const modal = readFileSync(new URL("../../src/app/[workspace]/proposals/[proposalId]/generation-modal.tsx", import.meta.url), "utf8");
   const editor = readFileSync(new URL("../../src/app/[workspace]/proposals/[proposalId]/editor.tsx", import.meta.url), "utf8");
   assert.match(wizard, /5\. Generate proposal|INTAKE_STEP_LABELS/);
   assert.match(wizard, /required-mark/);
   assert.match(wizard, /Continue without documents/);
-  assert.match(wizard, /Your proposal is ready for review!/);
-  assert.match(wizard, /View proposal in editor/);
-  assert.match(wizard, /generation-spinner/);
+  assert.match(wizard, /SparkleIcon/);
+  assert.match(wizard, /Generate proposal/);
+  assert.match(wizard, /Take over editing/);
+  assert.match(wizard, /props.step < 5 \? <div className="wizard-actions">/);
+  assert.doesNotMatch(wizard, /Your proposal is ready for review!/);
+  assert.doesNotMatch(wizard, /Ready to generate your proposal/);
   assert.doesNotMatch(wizard, /Review & generate/);
   assert.doesNotMatch(wizard, /readiness-grid/);
+  assert.match(modal, /Your proposal is ready!/);
+  assert.match(modal, /View proposal in editor/);
+  assert.match(modal, /generation-modal-backdrop/);
+  assert.match(modal, /GENERATION_STAGES/);
+  assert.doesNotMatch(modal, /%|percent/i);
   assert.match(editor, /generateProposal/);
   assert.match(editor, /shouldRecoverIntakeGeneration/);
   assert.match(editor, /firstInvalidIntakeStep/);
+  assert.match(editor, /acquireExclusive/);
+  assert.match(editor, /restoreRetainedLease/);
+  assert.match(editor, /generationRequestError \? "failure"/);
+  assert.match(editor, /generationRequestKey/);
+  assert.match(editor, /provider_started_at/);
 });

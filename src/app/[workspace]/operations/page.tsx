@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 
 type Entry = Record<string, unknown>;
 function record(value: unknown): Entry { return value && typeof value === "object" && !Array.isArray(value) ? value as Entry : {}; }
@@ -13,13 +13,9 @@ function exactMicros(value: unknown) {
 
 export default async function OperationsPage({ params }: { params: Promise<{ workspace: string }> }) {
   const { workspace } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { supabase, user, org, member } = await getWorkspaceContext(workspace);
   if (!user?.email_confirmed_at) redirect("/login");
-  const { data: org } = await supabase.from("organizations").select("id,slug,display_name").eq("slug", workspace).maybeSingle();
-  if (!org) notFound();
-  const { data: member } = await supabase.from("memberships").select("role,status").eq("org_id", org.id).eq("user_id", user.id).eq("status", "active").maybeSingle();
-  if (!member || !["owner", "admin", "manager"].includes(member.role)) notFound();
+  if (!org || !member || !["owner", "admin", "manager"].includes(member.role)) notFound();
   const { data, error } = await supabase.rpc("get_phase5_operations_overview", { p_org_id: org.id });
   if (error) notFound();
   const overview = record(data); const generation = record(overview.generation); const budget = record(overview.organizationBudget); const delivery = record(overview.delivery);

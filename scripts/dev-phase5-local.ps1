@@ -43,14 +43,14 @@ $names = @('NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY','SU
 $previous = @{}; foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name,'Process') }
 try {
   $env:NEXT_PUBLIC_SUPABASE_URL = $expectedApi; $env:NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = $publishable; $env:SUPABASE_SECRET_KEY = $secret
-  $env:APP_URL = 'http://127.0.0.1:3002'; $env:NEXT_PUBLIC_APP_URL = 'http://127.0.0.1:3002'; $env:AUTH_REDIRECT_ALLOWLIST = 'http://127.0.0.1:3002'
+  $env:APP_URL = 'http://localhost:3002'; $env:NEXT_PUBLIC_APP_URL = 'http://localhost:3002'; $env:AUTH_REDIRECT_ALLOWLIST = 'http://localhost:3002'
   $env:AI_PROVIDER = 'mock'; $env:CLAUDE_MODEL_ID = ''; $env:CLAUDE_MAX_INPUT_TOKENS = '12000'; $env:CLAUDE_MAX_OUTPUT_TOKENS = '4000'; $env:CLAUDE_TIMEOUT_MS = '45000'; $env:CLAUDE_INPUT_PRICE_MICROS_PER_MILLION = ''; $env:CLAUDE_OUTPUT_PRICE_MICROS_PER_MILLION = ''
   $env:EMAIL_ENABLED = 'true'; $env:PHASE5_EMAIL_PROVIDER = 'mock'; $env:EMAIL_FROM = 'Proposal Platform <proposal-platform@localhost>'; $env:MAILPIT_API_URL = 'http://127.0.0.1:57344'; $env:EMAIL_WEBHOOK_SECRET = ''; $env:DEMO_ALLOWED_RECIPIENTS = ''
   $env:INNGEST_DEV = '1'; $env:INNGEST_EVENT_KEY = ''; $env:INNGEST_SIGNING_KEY = ''; $env:INNGEST_BASE_URL = 'http://127.0.0.1:8289'
   $env:ANTHROPIC_API_KEY = ''; $env:CLAUDE_API_KEY = ''; $env:RESEND_API_KEY = ''; $env:SUPABASE_TELEMETRY_DISABLED = '1'
   Write-Host "Verified local target: $expectedProject at $expectedApi. Mock AI; invitation email is routed to local Mailpit at 127.0.0.1:57344."
-  Write-Host 'Run `npm.cmd run inngest:dev:phase5` in a second terminal, then open http://127.0.0.1:3002.'
-  & npm.cmd run dev -- --hostname 127.0.0.1 --port 3002
+  Write-Host 'Run `npm.cmd run inngest:dev:phase5` in a second terminal, then open http://localhost:3002.'
+  & npm.cmd run dev -- --hostname "::" --port 3002
   if ($LASTEXITCODE -ne 0) { throw 'The local Phase 5 application server exited with an error.' }
 } finally {
   foreach ($name in $names) {

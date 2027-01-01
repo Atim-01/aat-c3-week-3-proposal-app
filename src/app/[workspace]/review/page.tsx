@@ -1,15 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 export default async function ReviewQueuePage({ params }: { params: Promise<{ workspace: string }> }) {
   const { workspace } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { supabase, user, org, member } = await getWorkspaceContext(workspace);
   if (!user?.email_confirmed_at) redirect("/login");
-  const { data: org } = await supabase.from("organizations").select("id,slug,display_name").eq("slug", workspace).maybeSingle();
-  if (!org) notFound();
-  const { data: member } = await supabase.from("memberships").select("role,status").eq("org_id", org.id).eq("user_id", user.id).eq("status", "active").maybeSingle();
-  if (!member || !["owner", "manager"].includes(member.role)) notFound();
+  if (!org || !member || !["owner", "manager"].includes(member.role)) notFound();
   const { data: reviews, error } = await supabase.rpc("list_assigned_proposal_reviews", { p_org_id: org.id, p_limit: 100, p_before: null });
   return <main className="workspace-shell"><header className="workspace-header"><Link className="brand" href="/workspaces"><span className="brand-mark">P</span> Proposal Platform</Link><div className="header-actions"><Link href={`/${org.slug}/proposals`}>Proposals</Link><form action="/api/auth/logout" method="post"><button className="quiet-button">Sign out</button></form></div></header><section className="workspace-content">
     <p className="eyebrow">{org.display_name} · Independent review</p><h1>Assigned reviews</h1>

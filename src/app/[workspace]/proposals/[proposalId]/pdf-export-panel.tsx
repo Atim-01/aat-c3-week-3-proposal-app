@@ -10,7 +10,7 @@ export function PdfExportPanel(props: { orgId: string; proposalId: string; versi
   const refresh = useCallback(async () => {
     const response = await fetch(`${endpoint}?versionId=${encodeURIComponent(props.versionId)}`, { cache: "no-store" }).catch(() => null);
     const data = await response?.json().catch(() => null);
-    if (response?.ok && data && typeof data.status === "string") setResult(data as ExportState);
+    if (response?.ok && data && typeof data.status === "string") { setResult(data as ExportState); window.dispatchEvent(new Event("proposal-pdf-status")); }
     else setMessage("Approved PDF status could not be verified.");
   }, [endpoint, props.versionId]);
   useEffect(() => { const timer = window.setTimeout(() => void refresh(), 0); return () => window.clearTimeout(timer); }, [refresh]);
@@ -21,7 +21,7 @@ export function PdfExportPanel(props: { orgId: string; proposalId: string; versi
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, requestKey: crypto.randomUUID() }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) { setMessage(data.error ?? "Export request was denied."); return; }
-      setResult(data as ExportState); setMessage("Export operation recorded. The approved snapshot remains unchanged.");
+      setResult(data as ExportState); window.dispatchEvent(new Event("proposal-pdf-status")); setMessage("Export operation recorded. The approved snapshot remains unchanged.");
     } finally { setBusy(false); }
   }
   async function retry() {
@@ -31,7 +31,7 @@ export function PdfExportPanel(props: { orgId: string; proposalId: string; versi
       const response = await fetch(`${endpoint}/retry`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ operationId: result.operationId }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) { setMessage(data.error ?? "Safe retry was denied."); return; }
-      setResult(data as ExportState); setMessage("Retry was recorded.");
+      setResult(data as ExportState); window.dispatchEvent(new Event("proposal-pdf-status")); setMessage("Retry was recorded.");
     } finally { setBusy(false); }
   }
   return <section className="team-section" aria-labelledby="pdf-export-heading">

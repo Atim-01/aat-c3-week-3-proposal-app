@@ -14,7 +14,7 @@ The isolated test project is `proposal-platform-phase5-replay-20261231`:
 | --- | --- |
 | Supabase API | `http://127.0.0.1:57341` |
 | PostgreSQL | `127.0.0.1:57342` |
-| Next.js test app | `http://127.0.0.1:3002` |
+| Next.js browser app | `http://localhost:3002` |
 | Inngest Dev Server | `http://127.0.0.1:8289` |
 
 The test wrapper checks the dedicated project config, CLI status API and database URLs, Docker project label, repository migration list, and all 16 existing Phase 1–4 fingerprints before it resets or runs synthetic writes. It stages only the six Phase 5 migrations into the dedicated replay project. All Supabase CLI database operations run with that project as the working directory. It refuses to use an occupied app/event port. Local keys and mock-mode variables are process-only. The scripts do not open, copy, or edit `.env.local`; Next.js may auto-load that file when its CLI starts, and the wrapper sets the app's supported variables in the process environment first. No values from `.env.local` were inspected or printed.

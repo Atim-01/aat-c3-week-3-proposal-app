@@ -1,19 +1,15 @@
 import { notFound, redirect } from "next/navigation";
 import { FrozenWorkspace } from "../../../proposals/[proposalId]/frozen-workspace";
-import { createClient } from "@/lib/supabase/server";
+import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 
 type Entry = Record<string, unknown>;
 function record(value: unknown): Entry { return value && typeof value === "object" && !Array.isArray(value) ? value as Entry : {}; }
 
 export default async function ProposalReviewPage({ params }: { params: Promise<{ workspace: string; proposalId: string; versionId: string }> }) {
   const { workspace, proposalId, versionId } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { supabase, user, org, member } = await getWorkspaceContext(workspace);
   if (!user?.email_confirmed_at) redirect("/login");
-  const { data: org } = await supabase.from("organizations").select("id,slug,display_name").eq("slug", workspace).maybeSingle();
-  if (!org) notFound();
-  const { data: member } = await supabase.from("memberships").select("role,status").eq("org_id", org.id).eq("user_id", user.id).eq("status", "active").maybeSingle();
-  if (!member) notFound();
+  if (!org || !member) notFound();
   const { data: detail, error } = await supabase.rpc("get_proposal_review_detail", { p_org_id: org.id, p_proposal_id: proposalId, p_version_id: versionId });
   if (error || !detail) notFound();
   const value = record(detail); const proposal = record(value.proposal); const version = record(value.version); const assignment = record(value.assignment);

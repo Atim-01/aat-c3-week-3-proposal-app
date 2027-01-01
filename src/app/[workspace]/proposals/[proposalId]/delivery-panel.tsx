@@ -29,6 +29,7 @@ export function DeliveryPanel(props: { orgId: string; proposalId: string; versio
   const endpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}/delivery`;
   const pdfEndpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}/pdf`;
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [pdfStatus, setPdfStatus] = useState("loading");
   const [method, setMethod] = useState("existing_email");
   const [reportedAt, setReportedAt] = useState(() => new Date().toISOString().slice(0, 16));
   const [reason, setReason] = useState("");
@@ -42,7 +43,9 @@ export function DeliveryPanel(props: { orgId: string; proposalId: string; versio
     const exportResponse = await fetch(`${pdfEndpoint}?versionId=${encodeURIComponent(props.versionId)}`, { cache: "no-store" }).catch(() => null);
     const exportData = await exportResponse?.json().catch(() => null);
     const artifactId = exportData?.artifact?.id;
-    if (!exportResponse?.ok || typeof artifactId !== "string") { setPreview(null); setMessage("Create and verify the approved PDF before release or delivery."); return; }
+    const nextPdfStatus = typeof exportData?.status === "string" ? exportData.status : "unavailable";
+    setPdfStatus(nextPdfStatus);
+    if (!exportResponse?.ok || typeof artifactId !== "string") { setPreview(null); setMessage(nextPdfStatus === "queued" || nextPdfStatus === "running" ? "Approved PDF export is still in progress." : "Create and verify the approved PDF before release or delivery."); return; }
     const response = await fetch(`${endpoint}?versionId=${encodeURIComponent(props.versionId)}&artifactId=${encodeURIComponent(artifactId)}`, { cache: "no-store" }).catch(() => null);
     const data = await response?.json().catch(() => null);
     if (response?.ok && data && typeof data.proposalStatus === "string") setPreview(data as Preview);
@@ -50,16 +53,22 @@ export function DeliveryPanel(props: { orgId: string; proposalId: string; versio
   }, [endpoint, pdfEndpoint, props.versionId]);
   useEffect(() => { const timer = window.setTimeout(() => void refresh(), 0); return () => clearTimeout(timer); }, [refresh]);
   useEffect(() => {
+    const onPdfStatus = () => void refresh();
+    window.addEventListener("proposal-pdf-status", onPdfStatus);
+    window.addEventListener("focus", onPdfStatus);
+    return () => { window.removeEventListener("proposal-pdf-status", onPdfStatus); window.removeEventListener("focus", onPdfStatus); };
+  }, [refresh]);
+  useEffect(() => {
     const status = preview?.latestDelivery?.status;
     if (status !== "queued" && status !== "sending") return;
     const timer = window.setInterval(() => void refresh(), 1800);
     return () => clearInterval(timer);
   }, [preview?.latestDelivery?.status, refresh]);
   useEffect(() => {
-    if (preview?.artifact?.id) return;
+    if (pdfStatus !== "queued" && pdfStatus !== "running") return;
     const timer = window.setInterval(() => void refresh(), 2500);
     return () => clearInterval(timer);
-  }, [preview?.artifact?.id, refresh]);
+  }, [pdfStatus, refresh]);
 
   async function submit(path: string, payload: Record<string, unknown>, methodName: "POST" | "PUT" = "POST") {
     setBusy(true); setMessage("Recording the confirmed release action…");

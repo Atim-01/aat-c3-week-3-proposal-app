@@ -42,7 +42,7 @@ export function ProposalList({ orgId, workspace, currentUserId, role }: { orgId:
     finally { setLoading(false); }
   }, [orgId, q, status, view]);
 
-  useEffect(() => { const timer = setTimeout(() => void load(), 180); return () => clearTimeout(timer); }, [load]);
+  useEffect(() => { const timer = setTimeout(() => void load(), q.trim() ? 180 : 0); return () => clearTimeout(timer); }, [load, q]);
 
   const owners = useMemo(() => [...new Set(items.map((item) => item.owner_name).filter(Boolean))], [items]);
   const visible = items.filter((item) => owner === "all" || item.owner_name === owner);
