@@ -1,6 +1,8 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { GenerationContext, NarrativeSectionKey } from "./schema";
+import { ProviderOutputSchema } from "./schema";
 import type { OperationKind } from "./context";
 
 export type ProviderRequest = {
@@ -140,6 +142,7 @@ export class AnthropicProposalProvider implements ProposalProvider {
       "Use only supplied facts and source IDs. Do not invent prices, currencies, dates, timelines, legal terms, statistics, credentials, case studies, or commitments.",
       "Do not generate database, email, code execution, network, or browsing actions. Keep narrative plain text and bounded.",
       "Canonical timeline, investment, and terms are rendered by the application and must not appear as generated sections.",
+      "Gap objects must use kind, not type. Allowed source IDs are intake:<field>, commercial:<field>, client:company_name, client:contact_name, client:industry, organization:name, organization:currency_default, template:proposal-v1, and evidence source_id values from the authorized context.",
     ].join(" ");
     const userContent = JSON.stringify({ requestedSections: wanted, editorialInstruction: request.editorialInstruction, authorizedContext: contextJson });
     if (conservativeInputTokenUpperBound(system, userContent) > this.maxInputTokens) throw new ProviderFailure("Authorized proposal context exceeds the configured input-token limit.", "definitive", "input_limit_exceeded");
@@ -148,13 +151,18 @@ export class AnthropicProposalProvider implements ProposalProvider {
         model: this.modelId,
         max_tokens: this.maxOutputTokens,
         system,
+        thinking: { type: "adaptive" },
+        output_config: { effort: "low", format: zodOutputFormat(ProviderOutputSchema) },
         messages: [{ role: "user", content: userContent }],
       }, { signal: AbortSignal.timeout(this.timeoutMs) });
-      if (response.stop_reason !== "end_turn") throw new ProviderFailure("Claude did not complete a valid response.", "unknown", response.stop_reason === "max_tokens" ? "output_truncated" : "provider_incomplete");
-      const textBlock = response.content.find((block) => block.type === "text");
-      if (!textBlock || textBlock.type !== "text") throw new ProviderFailure("Claude returned no proposal text.", "unknown", "provider_empty_response");
+      if (response.stop_reason === "max_tokens") throw new ProviderFailure("Claude did not complete a valid response.", "unknown", "output_truncated");
+      if (response.stop_reason === "refusal") throw new ProviderFailure("Claude refused the generation request.", "definitive", "provider_refused");
+      if (response.stop_reason === "schema_enforcement_failed") throw new ProviderFailure("Claude output did not match the required proposal schema.", "definitive", "provider_schema_invalid");
+      if (response.stop_reason !== "end_turn") throw new ProviderFailure("Claude did not complete a valid response.", "unknown", "provider_incomplete");
+      const text = response.content.filter((block) => block.type === "text").map((block) => block.text).join("\n").trim();
+      if (!text) throw new ProviderFailure("Claude returned no proposal text.", "definitive", "provider_empty_response");
       return {
-        raw: textBlock.text,
+        raw: text,
         modelId: response.model,
         inputTokens: response.usage.input_tokens,
         outputTokens: response.usage.output_tokens,

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createPrivilegedClient } from "@/lib/supabase/server";
-import { validateAndBuildCandidate, validateContext, type OperationKind } from "@/lib/ai/context";
+import { CandidateValidationError, validateAndBuildCandidate, validateContext, type OperationKind } from "@/lib/ai/context";
 import { ProviderFailure, createProposalProvider } from "@/lib/ai/provider";
 import type { GenerationContext, NarrativeSectionKey } from "@/lib/ai/schema";
 import { renderApprovedProposalPdf } from "@/lib/pdf/render-approved-proposal";
@@ -69,9 +69,10 @@ export const runProposalGeneration = inngest.createFunction(
         if (unknownError) throw new Error("Generation outcome could not be saved.");
         return { state: "unknown" as const, operationId, reason: "provider_call_guard_denied" };
       }
+      let result: Awaited<ReturnType<typeof provider.generate>> | undefined;
       try {
         const context = validateContext(op.context) as GenerationContext;
-        const result = await provider.generate({ context, kind, sectionKey, editorialInstruction: String(op.editorialInstruction ?? "") });
+        result = await provider.generate({ context, kind, sectionKey, editorialInstruction: String(op.editorialInstruction ?? "") });
         const candidate = validateAndBuildCandidate(result.raw, context, { kind, sectionKey });
         const estimate = result.estimatedCostMicros.toString();
         const { data: finalState, error: finishError } = await admin.rpc("finish_generation_operation", {
@@ -83,9 +84,20 @@ export const runProposalGeneration = inngest.createFunction(
         if (finishError) throw new Error("Candidate receipt could not be saved.");
         return { state: finalState === "pending" ? "candidate_ready" as const : String(finalState), operationId, provider: provider.mode, modelId: result.modelId, synthetic: result.synthetic, inputTokens: result.inputTokens, outputTokens: result.outputTokens };
       } catch (error) {
-        const outcome = error instanceof ProviderFailure ? error.outcome : provider.mode === "mock" ? "definitive" : "unknown";
-        const code = error instanceof ProviderFailure ? error.code : "generation_step_uncertain";
-        const { error: finishError } = await admin.rpc("finish_generation_operation", { p_operation_id: operationId, p_claim_id: claimId, p_outcome: outcome === "unknown" ? "unknown" : "failed", p_document: null, p_gaps: [], p_warnings: [], p_model_id: modelId, p_input_tokens: 0, p_output_tokens: 0, p_estimate_micros: 0, p_error_code: code });
+        const persistFailed = error instanceof Error && error.message === "Candidate receipt could not be saved.";
+        const outcome = error instanceof ProviderFailure ? error.outcome : persistFailed ? "unknown" : "definitive";
+        const code = error instanceof ProviderFailure ? error.code : error instanceof CandidateValidationError ? error.code : persistFailed ? "candidate_receipt_unconfirmed" : "generation_step_failed";
+        console.error("generation_step_failed", { operationId, code, name: error instanceof Error ? error.name : "unknown" });
+        const billed = Boolean(result) && provider.mode === "anthropic";
+        const { error: finishError } = await admin.rpc("finish_generation_operation", {
+          p_operation_id: operationId, p_claim_id: claimId, p_outcome: outcome === "unknown" ? "unknown" : "failed",
+          p_document: null, p_gaps: [], p_warnings: [],
+          p_model_id: result?.modelId ?? modelId,
+          p_input_tokens: billed ? result?.inputTokens ?? 0 : 0,
+          p_output_tokens: billed ? result?.outputTokens ?? 0 : 0,
+          p_estimate_micros: billed ? result?.estimatedCostMicros.toString() ?? "0" : "0",
+          p_error_code: code,
+        });
         if (finishError) throw new Error("Generation outcome could not be saved.");
         return { state: outcome === "unknown" ? "unknown" as const : "failed" as const, operationId, errorCode: code };
       }

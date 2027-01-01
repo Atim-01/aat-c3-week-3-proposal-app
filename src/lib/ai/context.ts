@@ -4,6 +4,30 @@ import { analyzePricingNotes, formatCanonicalCommercial } from "@/lib/proposals/
 
 export type OperationKind = "generate_full" | "regenerate_section";
 
+export class CandidateValidationError extends Error {
+  constructor(message: string, readonly code: string) {
+    super(message);
+    this.name = "CandidateValidationError";
+  }
+}
+
+export function decodeProviderJson(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const text = (fenced?.[1] ?? trimmed).trim();
+  try { return JSON.parse(text) as unknown; }
+  catch {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try { return JSON.parse(text.slice(start, end + 1)) as unknown; }
+      catch { /* The provider text did not contain a usable JSON object. */ }
+    }
+    throw new CandidateValidationError("The provider returned malformed proposal JSON. The saved draft was not changed.", "provider_malformed_json");
+  }
+}
+
 export function fingerprintRequest(input: { kind: OperationKind; sectionKey?: NarrativeSectionKey; editorialInstruction: string; versionId: string; ownerEpoch: number; expectedRevision: number }) {
   const stable = JSON.stringify({ kind: input.kind, sectionKey: input.sectionKey ?? null, editorialInstruction: input.editorialInstruction.trim(), versionId: input.versionId, ownerEpoch: input.ownerEpoch, expectedRevision: input.expectedRevision });
   return createHash("sha256").update(stable).digest("hex");
@@ -65,38 +89,34 @@ function unsupportedNumericClaims(sections: { key: string; body: string }[], con
 
 export function validateAndBuildCandidate(raw: unknown, contextValue: unknown, mode: { kind: OperationKind; sectionKey?: NarrativeSectionKey }) {
   const context = validateContext(contextValue);
-  let decoded = raw;
-  if (typeof decoded === "string") {
-    try { decoded = JSON.parse(decoded) as unknown; }
-    catch { throw new Error("The provider returned malformed proposal JSON. The saved draft was not changed."); }
-  }
+  const decoded = decodeProviderJson(raw);
   const parsed = ProviderOutputSchema.safeParse(decoded);
-  if (!parsed.success) throw new Error("The provider output did not match the proposal schema. The saved draft was not changed.");
+  if (!parsed.success) throw new CandidateValidationError("The provider output did not match the proposal schema. The saved draft was not changed.", "provider_schema_invalid");
   const sections = parsed.data.sections;
   const keys = sections.map((section) => section.key);
-  if (new Set(keys).size !== keys.length) throw new Error("The provider returned duplicate sections. The saved draft was not changed.");
+  if (new Set(keys).size !== keys.length) throw new CandidateValidationError("The provider returned duplicate sections. The saved draft was not changed.", "provider_duplicate_sections");
   const expected = mode.kind === "generate_full" ? [...NARRATIVE_KEYS] : mode.sectionKey ? [mode.sectionKey] : [];
-  if (keys.length !== expected.length || expected.some((key) => !keys.includes(key))) throw new Error("The provider returned missing or unexpected sections. The saved draft was not changed.");
+  if (keys.length !== expected.length || expected.some((key) => !keys.includes(key))) throw new CandidateValidationError("The provider returned missing or unexpected sections. The saved draft was not changed.", "provider_section_mismatch");
   const sources = allowedSourceRefs(context);
   for (const section of sections) {
     const invalid = section.sourceRefs.find((source) => !sources.has(source));
-    if (invalid) throw new Error("The provider cited a source outside the authorized proposal context.");
+    if (invalid) throw new CandidateValidationError("The provider cited a source outside the authorized proposal context.", "provider_unauthorized_source");
   }
   for (const gap of parsed.data.gaps) {
-    if (gap.sourceRefs.some((source) => !sources.has(source))) throw new Error("The provider cited a gap source outside the authorized proposal context.");
+    if (gap.sourceRefs.some((source) => !sources.has(source))) throw new CandidateValidationError("The provider cited a gap source outside the authorized proposal context.", "provider_unauthorized_source");
   }
 
   const deterministic = mode.kind === "generate_full" ? [canonicalSection("timeline", context), canonicalSection("investment", context), canonicalSection("terms", context)] : [];
   const allSections = [...sections, ...deterministic].sort((a, b) => SECTION_KEYS.indexOf(a.key as SectionKey) - SECTION_KEYS.indexOf(b.key as SectionKey));
   const document: ProposalDocument = { schemaVersion: "proposal-v1", sections: allSections };
   if (mode.kind === "generate_full") {
-    if (document.sections.length !== 10 || new Set(document.sections.map((section) => section.key)).size !== 10) throw new Error("The complete proposal did not contain each required section exactly once.");
+    if (document.sections.length !== 10 || new Set(document.sections.map((section) => section.key)).size !== 10) throw new CandidateValidationError("The complete proposal did not contain each required section exactly once.", "provider_section_mismatch");
   }
   const documentParsed = ProposalDocumentSchema.safeParse(document);
-  if (!documentParsed.success) throw new Error("Candidate document validation failed; saved draft was not changed.");
+  if (!documentParsed.success) throw new CandidateValidationError("Candidate document validation failed; saved draft was not changed.", "provider_schema_invalid");
   const gaps = [...buildMissingInformationGaps(context), ...parsed.data.gaps, ...unsupportedNumericClaims(sections, context)];
   const uniqueGaps = [...new Map(gaps.map((gap) => [JSON.stringify(gap), gap])).values()].map((gap) => GapSchema.parse(gap));
   const warnings = [...parsed.data.warnings, "AI-written narrative requires human fact checking against the cited sources before external use."];
-  if (parsed.data.warnings.some((warning) => warning.length > 500)) throw new Error("Provider warning exceeded the configured limit.");
+  if (parsed.data.warnings.some((warning) => warning.length > 500)) throw new CandidateValidationError("Provider warning exceeded the configured limit.", "provider_schema_invalid");
   return { document: documentParsed.data, gaps: uniqueGaps, warnings };
 }

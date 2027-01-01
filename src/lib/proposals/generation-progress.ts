@@ -44,6 +44,7 @@ export function generationFailureMessage(operation: GenerationOperationView | un
   if (operation?.status === "stale") return "This generation result is no longer current. Saved intake was not changed.";
   if (code === "budget_exhausted" || code === "provider_not_configured") return "Generation is unavailable with the current provider configuration. Saved intake was not changed.";
   if (code === "context_unavailable") return "The saved intake could not be loaded for generation. Saved intake was not changed.";
+  if (code === "provider_malformed_json" || code === "provider_schema_invalid" || code === "provider_section_mismatch" || code === "provider_duplicate_sections" || code === "provider_unauthorized_source" || code === "provider_empty_response") return "The generated proposal did not match the required structure. Saved intake was not changed.";
   return "Generation failed. Saved intake was not changed.";
 }
 

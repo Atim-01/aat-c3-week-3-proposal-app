@@ -997,3 +997,52 @@ Owner request: duplicate a proposal by copying the saved intake, not the generat
 | Live Claude | Not run | Duplication does not call the provider |
 
 The Phase 5 disposable replay script still pins the earlier reviewed migration set and was not rerun. Changes remain uncommitted.
+
+## Live sales-rep Claude generation (2027-01-01)
+
+A sales-rep live generation on **Testing AI Generation** first failed, then succeeded after the adapter and worker fixes. The local Phase 5 stack stayed on `127.0.0.1:57341` / `localhost:3002`. Hosted Supabase was not used. The Anthropic key was not printed.
+
+The first sales-rep Generate on this draft returned HTTP 429 because a leftover unknown operation still counted toward concurrency. Migration `20270101210000_generation_concurrency_excludes_unknown.sql` now counts only `queued` and `running` operations. The same-version unknown guard remained.
+
+The next live call, operation `6c36ffa1-3569-4b84-9eb9-8f1e751e285b`, reached Claude and finished in 17.9s, then stored `unknown` / `generation_step_uncertain`. That code was used whenever the worker caught a non-`ProviderFailure`. Claude Sonnet 5.6 always uses adaptive thinking, and the adapter previously asked only for free-form JSON. A completed response that failed local schema checks was therefore treated as an unconfirmed provider outcome. The saved draft was not changed.
+
+**Implemented**
+
+- Live adapter now sends adaptive thinking, low effort, and Anthropic structured JSON output for `proposal-v1`.
+- Candidate validation accepts fenced JSON and records typed schema failures.
+- After a completed provider response, local validation failures are stored as `failed`, not `unknown`. Billed failures settle actual usage.
+- Migration `20270101220000_settle_billed_generation_failures.sql` was applied to the Phase 5 local database.
+
+The completed `generation_step_uncertain` operation was reclassified locally as `failed` / `provider_response_unvalidated` so the same draft could be generated again. Its USD 0.065 reservation was released because token usage had not been stored. The earlier claim-expiry unknown operation `489e0d27-51d9-48e5-a4fc-ac24baa6ab04` was left unchanged and still holds USD 0.065.
+
+A new sales-rep Generate then succeeded. Operation `442b269e-65a6-4641-863d-caa46051110c` used live `claude-sonnet-5-6`, settled 3,839 input and 3,194 output tokens, and saved pending candidate `3593d452-7d39-43e4-a06b-c8d9f361ada8` with all ten sections. The editor showed the separate candidate, information gaps, and Accept/Discard. Saved sections stayed empty until explicit acceptance. The candidate was not accepted in this pass.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| Sales-rep live Generate on Testing AI Generation | Passed after the adapter/worker fix | Live Claude `claude-sonnet-5-6`; 20.0s worker step |
+| Database candidate | Passed: pending, 10 sections, tokens recorded, usage settled at 39,618 micros | Live Claude |
+| Editor candidate review | Passed: pending full candidate visible; saved draft unchanged | Live Claude |
+| `node --conditions=react-server --import tsx --test tests/unit/phase3-generation.test.ts` | Passed, 15/15 | Mock / unit only |
+| `node --conditions=react-server --import tsx --test tests/unit/intake-steps.test.ts tests/unit/ui-corrections.test.ts` | Passed, 13/13 | Not applicable |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 6 existing warnings | Not applicable |
+| Hosted migration | Not run | Requires owner approval |
+| Candidate acceptance | Not run | Left for the sales rep |
+
+Project budget after this pass: reserved USD 0.065000 from the earlier unknown operation, committed USD 0.039618, cap USD 0.150000. Changes remain uncommitted.
+
+## Local live-generation budget raise (2027-01-01)
+
+Atim approved raising the local live-test caps so generation can continue. The dedicated Phase 5 database `proposal-platform-phase5-replay-20261231` on `127.0.0.1:57342` was identity-checked, then the project cap and the Logistics organization monthly cap were raised from 150,000 to 5,000,000 micro-dollars. Provider mode stayed `anthropic`, generation stayed enabled, and the per-operation maximum stayed 65,000. Hosted Supabase was not used. No Claude request was made in this pass. The unknown operation `489e0d27-51d9-48e5-a4fc-ac24baa6ab04` was left unchanged and still holds USD 0.065000.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| Phase 5 container identity | Passed: `proposal-platform-phase5-replay-20261231` | Not applicable |
+| Project cap after raise | Passed: cap USD 5.000000, reserved USD 0.065000, committed USD 0.039618, remaining USD 4.895382 | Live Claude configured; no new call |
+| Logistics organization cap after raise | Passed: monthly cap USD 5.000000, remaining USD 4.895382 | Live Claude configured; no new call |
+| Local app `http://localhost:3002` | Passed: HTTP 200 | Live Claude adapter still running |
+| Local Inngest `http://127.0.0.1:8289` | Passed: HTTP 200 | Not applicable |
+| Hosted budget change | Not run | Local stack only |
+| New live Generate after the raise | Not run | Left for the user |
+
+The original **Operation workflow assessment** draft still has the unresolved unknown operation, so Generate on that same version remains blocked until that outcome is reconciled. Other Logistics drafts, including **Operation workflow assessment (copy)** and **Testing AI Generation**, now have enough remaining budget for another USD 0.065 reservation. The pending sales-rep candidate on **Testing AI Generation** is still unaccepted. Changes remain uncommitted.

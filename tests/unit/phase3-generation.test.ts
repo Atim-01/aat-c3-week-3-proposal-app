@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateAndBuildCandidate, fingerprintRequest } from "../../src/lib/ai/context";
+import { validateAndBuildCandidate, fingerprintRequest, decodeProviderJson, CandidateValidationError } from "../../src/lib/ai/context";
 import { conservativeInputTokenUpperBound, MockProposalProvider, ProviderFailure } from "../../src/lib/ai/provider";
 import { analyzePricingNotes, formatCanonicalCommercial } from "../../src/lib/proposals/commercial-presentation";
 import { candidatePresentation, changedSectionBodies, sameDraftSnapshot } from "../../src/lib/proposals/editor-state";
@@ -54,6 +54,16 @@ for (const fixture of ["malformed", "missing-section", "unexpected-section", "du
     assert.throws(() => validateAndBuildCandidate(result.raw, context, { kind: "generate_full" }));
   });
 }
+
+test("fenced provider JSON is accepted and architecture-style gap type fields are rejected", async () => {
+  const result = await new MockProposalProvider("valid").generate({ context, ...full });
+  const fenced = "```json\n" + JSON.stringify(result.raw) + "\n```";
+  const candidate = validateAndBuildCandidate(fenced, context, { kind: "generate_full" });
+  assert.equal(candidate.document.sections.length, 10);
+  assert.deepEqual(decodeProviderJson(fenced), result.raw);
+  const invalidGaps = { ...(result.raw as Record<string, unknown>), gaps: [{ field: "timeline", type: "missing", severity: "needs_confirmation", message: "Confirm the timeline.", sourceRefs: ["intake:proposed_timeline"] }] };
+  assert.throws(() => validateAndBuildCandidate(invalidGaps, context, { kind: "generate_full" }), (error: unknown) => error instanceof CandidateValidationError && error.code === "provider_schema_invalid");
+});
 
 test("unsupported numeric claims are visibly flagged for human review", async () => {
   const result = await new MockProposalProvider("unsupported-claim").generate({ context, ...full });
