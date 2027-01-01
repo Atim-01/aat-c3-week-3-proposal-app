@@ -39,16 +39,16 @@ $publishable = [string]$status.PUBLISHABLE_KEY; if (-not $publishable) { $publis
 $secret = [string]$status.SECRET_KEY; if (-not $secret) { $secret = [string]$status.SERVICE_ROLE_KEY }
 if (-not $publishable -or -not $secret) { throw 'Safety stop: no verified local application keys were returned.' }
 
-$names = @('NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY','SUPABASE_SECRET_KEY','APP_URL','NEXT_PUBLIC_APP_URL','AUTH_REDIRECT_ALLOWLIST','AI_PROVIDER','CLAUDE_MODEL_ID','CLAUDE_MAX_INPUT_TOKENS','CLAUDE_MAX_OUTPUT_TOKENS','CLAUDE_TIMEOUT_MS','CLAUDE_INPUT_PRICE_MICROS_PER_MILLION','CLAUDE_OUTPUT_PRICE_MICROS_PER_MILLION','EMAIL_ENABLED','PHASE5_EMAIL_PROVIDER','EMAIL_FROM','EMAIL_WEBHOOK_SECRET','DEMO_ALLOWED_RECIPIENTS','INNGEST_DEV','INNGEST_EVENT_KEY','INNGEST_SIGNING_KEY','INNGEST_BASE_URL','ANTHROPIC_API_KEY','CLAUDE_API_KEY','RESEND_API_KEY','SUPABASE_TELEMETRY_DISABLED')
+$names = @('NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY','SUPABASE_SECRET_KEY','APP_URL','NEXT_PUBLIC_APP_URL','AUTH_REDIRECT_ALLOWLIST','AI_PROVIDER','CLAUDE_MODEL_ID','CLAUDE_MAX_INPUT_TOKENS','CLAUDE_MAX_OUTPUT_TOKENS','CLAUDE_TIMEOUT_MS','CLAUDE_INPUT_PRICE_MICROS_PER_MILLION','CLAUDE_OUTPUT_PRICE_MICROS_PER_MILLION','EMAIL_ENABLED','PHASE5_EMAIL_PROVIDER','EMAIL_FROM','MAILPIT_API_URL','EMAIL_WEBHOOK_SECRET','DEMO_ALLOWED_RECIPIENTS','INNGEST_DEV','INNGEST_EVENT_KEY','INNGEST_SIGNING_KEY','INNGEST_BASE_URL','ANTHROPIC_API_KEY','CLAUDE_API_KEY','RESEND_API_KEY','SUPABASE_TELEMETRY_DISABLED')
 $previous = @{}; foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name,'Process') }
 try {
   $env:NEXT_PUBLIC_SUPABASE_URL = $expectedApi; $env:NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = $publishable; $env:SUPABASE_SECRET_KEY = $secret
   $env:APP_URL = 'http://127.0.0.1:3002'; $env:NEXT_PUBLIC_APP_URL = 'http://127.0.0.1:3002'; $env:AUTH_REDIRECT_ALLOWLIST = 'http://127.0.0.1:3002'
   $env:AI_PROVIDER = 'mock'; $env:CLAUDE_MODEL_ID = ''; $env:CLAUDE_MAX_INPUT_TOKENS = '12000'; $env:CLAUDE_MAX_OUTPUT_TOKENS = '4000'; $env:CLAUDE_TIMEOUT_MS = '45000'; $env:CLAUDE_INPUT_PRICE_MICROS_PER_MILLION = ''; $env:CLAUDE_OUTPUT_PRICE_MICROS_PER_MILLION = ''
-  $env:EMAIL_ENABLED = 'false'; $env:PHASE5_EMAIL_PROVIDER = 'mock'; $env:EMAIL_FROM = ''; $env:EMAIL_WEBHOOK_SECRET = ''; $env:DEMO_ALLOWED_RECIPIENTS = ''
+  $env:EMAIL_ENABLED = 'true'; $env:PHASE5_EMAIL_PROVIDER = 'mock'; $env:EMAIL_FROM = 'Proposal Platform <proposal-platform@localhost>'; $env:MAILPIT_API_URL = 'http://127.0.0.1:57344'; $env:EMAIL_WEBHOOK_SECRET = ''; $env:DEMO_ALLOWED_RECIPIENTS = ''
   $env:INNGEST_DEV = '1'; $env:INNGEST_EVENT_KEY = ''; $env:INNGEST_SIGNING_KEY = ''; $env:INNGEST_BASE_URL = 'http://127.0.0.1:8289'
   $env:ANTHROPIC_API_KEY = ''; $env:CLAUDE_API_KEY = ''; $env:RESEND_API_KEY = ''; $env:SUPABASE_TELEMETRY_DISABLED = '1'
-  Write-Host "Verified local target: $expectedProject at $expectedApi. Mock AI and non-network mock email only."
+  Write-Host "Verified local target: $expectedProject at $expectedApi. Mock AI; invitation email is routed to local Mailpit at 127.0.0.1:57344."
   Write-Host 'Run `npm.cmd run inngest:dev:phase5` in a second terminal, then open http://127.0.0.1:3002.'
   & npm.cmd run dev -- --hostname 127.0.0.1 --port 3002
   if ($LASTEXITCODE -ne 0) { throw 'The local Phase 5 application server exited with an error.' }

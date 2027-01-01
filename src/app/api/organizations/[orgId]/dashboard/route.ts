@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { privateJson } from "@/lib/supabase/response";
+import { dashboardErrorResponse } from "@/lib/dashboard/errors";
 
 export async function GET(
   _request: Request,
@@ -20,7 +21,11 @@ export async function GET(
   });
 
   if (error) {
-    return privateJson({ error: "Dashboard access denied." }, 403);
+    // Keep expected permission failures distinct from database/service faults.
+    // The database detail stays server-side for diagnosis.
+    console.error("Dashboard statistics RPC failed", { code: error.code, message: error.message });
+    const failure = dashboardErrorResponse(error.code);
+    return privateJson({ error: failure.error }, failure.status);
   }
 
   return privateJson({ stats: data });

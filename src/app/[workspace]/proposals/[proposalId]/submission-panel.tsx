@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { roleLabel } from "@/lib/ui/labels";
 
 type Reviewer = { userId: string; fullName: string; role: "owner" | "manager" };
 type Readiness = { ready: boolean; blockers: { code: string; message: string; section?: string }[]; warnings: string[]; eligibleReviewers: Reviewer[] };
@@ -43,7 +44,7 @@ export function SubmissionPanel(props: { orgId: string; proposalId: string; vers
   return <section className="team-section" aria-labelledby="submission-heading">
     <h2 id="submission-heading">Submit for independent review</h2>
     <p>Submission freezes the exact current revision and its canonical commercial data. The reviewer cannot be the creator, assigned owner or a proposal contributor.</p>
-    {readiness?.eligibleReviewers.length ? <label>Assigned reviewer<select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{readiness.eligibleReviewers.map((reviewer) => <option key={reviewer.userId} value={reviewer.userId}>{reviewer.fullName} · {reviewer.role}</option>)}</select></label> : <p className="form-hint">No independent active owner or manager is currently eligible.</p>}
+    {readiness?.eligibleReviewers.length ? <label>Assigned reviewer<select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{readiness.eligibleReviewers.map((reviewer) => <option key={reviewer.userId} value={reviewer.userId}>{reviewer.fullName} · {roleLabel(reviewer.role)}</option>)}</select></label> : <p className="form-hint">No independent active owner or manager is currently eligible.</p>}
     {readiness?.blockers.length ? <div className="recovery-callout"><strong>Resolve these blockers before submission</strong><ul>{readiness.blockers.map((item, index) => <li key={`${item.code}-${index}`}>{item.message}</li>)}</ul></div> : readiness?.ready ? <p className="form-hint">The saved version currently meets submission checks.</p> : <p className="form-hint">Checking completeness and canonical source references…</p>}
     {readiness?.warnings.length ? <div className="recovery-callout"><strong>Review before freezing</strong><ul>{readiness.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div> : null}
     {props.pendingChanges && <p className="editor-message">Save intake and section edits before submission. The server rechecks the saved revision.</p>}

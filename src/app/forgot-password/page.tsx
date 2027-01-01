@@ -1,2 +1,3 @@
 import { AuthForm } from "@/app/auth-form";
-export default function ForgotPasswordPage() { return <main className="auth-page"><AuthForm mode="recover" /></main>; }
+import { AuthFrame } from "@/app/auth-frame";
+export default function ForgotPasswordPage() { return <AuthFrame><AuthForm mode="recover" /></AuthFrame>; }

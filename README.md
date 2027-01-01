@@ -1,6 +1,6 @@
 # Proposal Platform
 
-Multi-user proposal workspaces built on Next.js, Supabase Auth/PostgreSQL/private Storage, and Inngest. Phase 0 through Phase 5 have local implementations. Phase 3 adds durable AI generation and candidate editing; Phase 4 adds independent approval and immutable PDF export; Phase 5 adds explicit release records, safe delivery intents and operational visibility. Hosted Phase 3–5 migrations, real Claude, live email, deployment, and the separately approved UI remain pending.
+Multi-user proposal workspaces built on Next.js, Supabase Auth/PostgreSQL/private Storage, and Inngest. Phase 0 through Phase 5 have local implementations. Phase 3 adds durable AI generation and candidate editing; Phase 4 adds independent approval and immutable PDF export; Phase 5 adds explicit release records, safe delivery intents and operational visibility. Hosted Phase 3–5 migrations, real Claude, live email, deployment, and browser acceptance remain pending. The approved Northstar frontend is implemented in the existing Next.js application; four-role browser verification is still pending because the guarded local Phase 5 environment was unavailable during this pass.
 
 Product and architecture sources are in `requirements/` and `docs/01-product-requirements.html` through `docs/03-ui-ux-design.html`. The current implementation and test evidence are tracked in [docs/04-implementation-progress.md](docs/04-implementation-progress.md).
 

@@ -80,8 +80,13 @@ export type Database = {
       create_invitation: { Args: { p_org_id: string; p_email: string; p_role: MembershipRole; p_token_hash: string }; Returns: { invitation_id: string; expires_at: string }[] };
       list_team_members: { Args: { p_org_id: string }; Returns: { user_id: string; email: string; full_name: string; role: MembershipRole; status: MembershipStatus; joined_at: string }[] };
       list_open_invitations: { Args: { p_org_id: string }; Returns: { invitation_id: string; email: string; role: MembershipRole; invited_by: string; expires_at: string; created_at: string }[] };
+      list_invitation_history: { Args: { p_org_id: string }; Returns: { invitation_id: string; email: string; role: MembershipRole; invited_by: string; expires_at: string; created_at: string; accepted_at: string | null; revoked_at: string | null; status: string; email_status: string }[] };
+      get_invitation_email_context: { Args: { p_org_id: string; p_invitation_id: string }; Returns: { email: string; role: MembershipRole; workspace_name: string; inviter_name: string; expires_at: string }[] };
+      record_invitation_email_status: { Args: { p_org_id: string; p_invitation_id: string; p_status: string; p_provider_message_id?: string | null }; Returns: undefined };
+      reissue_invitation: { Args: { p_org_id: string; p_invitation_id: string; p_token_hash: string }; Returns: { invitation_id: string; email: string; role: MembershipRole; expires_at: string }[] };
       revoke_invitation: { Args: { p_org_id: string; p_invitation_id: string }; Returns: undefined };
       accept_invitation: { Args: { p_token: string }; Returns: { organization_id: string; slug: string; display_name: string }[] };
+      preview_invitation: { Args: { p_token: string }; Returns: { workspace_name: string; requested_role: MembershipRole; inviter_name: string; intended_email: string; expires_at: string }[] };
       update_member_access: { Args: { p_org_id: string; p_user_id: string; p_new_role: MembershipRole | null; p_new_status: MembershipStatus | null }; Returns: undefined };
       transfer_ownership: { Args: { p_org_id: string; p_new_owner_id: string }; Returns: undefined };
       create_client: { Args: { p_org_id: string; p_company_name: string; p_contact_name: string; p_contact_email: string; p_industry?: string }; Returns: string };

@@ -661,3 +661,103 @@ Focused checks:
 - The full Phase 1–5 integration suite was not rerun. No database, hosted service or real provider was contacted.
 
 The generated artifact is synthetic and intended for owner review. No existing immutable PDF artifact was replaced.
+
+## Authentication, onboarding and shared UI corrective pass (2027-01-01)
+
+### Implemented in the working tree
+
+- Added the aubergine authentication backdrop, branded Proposal Platform header/tagline, reusable line status icons and lavender form styling. Sign-in, registration, verification, recovery and reset use the shared frame.
+- Added live Weak/Fair/Strong password feedback with common/repeated-pattern checks, confirmation fields and server-side confirmation matching for registration and password reset. Password inputs use standard autocomplete and remain concealed by default.
+- Kept internal auth redirects relative and constrained the callback destination to known routes or a shaped invitation token. Sign-out uses the configured canonical application origin and preserves an invitation return path for wrong-account handling.
+- Added a narrowly scoped `preview_invitation` RPC migration and token-validated preview endpoint. Invitation membership assignment still occurs through the existing `accept_invitation` RPC. New invited users can register with the validated intended email and resume the invitation after verification; existing users can sign in, accept, or safely switch accounts.
+- Replaced the Team & Access legacy page with the shared workspace shell and filtered member/invitation tables, role labels, protected-owner treatment, dialogs, revoke confirmation and owner-only transfer UI. Existing backend RPC authorization remains authoritative.
+- Replaced fictional sidebar branding, duplicate workspace text and Unicode navigation marks; added a lavender account menu with Escape, outside-click and focus handling.
+- Dashboard cards now distinguish loading, loaded-empty and failure states, bound requests to 15 seconds and offer retry. The dashboard page continues to pass the organization UUID resolved from the route slug.
+- Added branded confirmation and recovery email HTML and a prepared invitation template. Local sender display is configured as “Proposal Platform” in the local SMTP configuration.
+
+### Checks actually run
+
+| Check | Result | Scope / limitation |
+| --- | --- | --- |
+| `npm.cmd run lint` | **Passed** | Full repository ESLint run. |
+| `npm.cmd run typecheck` | **Passed** | `tsc --noEmit`; the new RPC signature is represented in generated database types. |
+| `npm.cmd run test:auth-ui` | **Passed, 3/3** | Strength heuristics and server-side password confirmation. No provider or database calls. |
+| `git diff --check` | **Passed** | Only expected Git LF/CRLF notices. |
+| `npm.cmd run build:phase5:local` | **Blocked before compilation** | The guarded script could not verify local Supabase status at `127.0.0.1:57341`. No build, migration or database write occurred. |
+| Fresh registration, verification/recovery inbox, password replacement, invitation acceptance, role actions and dashboard owner session | **Not run** | The verified local stack/session was unavailable. No synthetic account was created and no email was sent. |
+| Browser/responsive review | **Not run** | Owner manual visual review remains required. |
+
+### Outstanding items
+
+- The additive invitation-preview migration `20270101090000_invitation_preview.sql` is not applied. Invitation preview, invited registration and the matching-email workflow require that migration on the intended local Phase 5 database before runtime verification. No hosted migration was applied.
+- The local sender/template edits have not been loaded by a restarted local stack or inspected in the capture inbox. Authentication email templates are prepared; workspace invitation email delivery remains unsupported by the existing app path and is shown as link-only. The invitation HTML template is not wired to a sender.
+- The exact cause of the reported dashboard `403` is not confirmed. Static inspection shows the page resolves workspace slug to organization UUID, the dashboard API calls the P1 `get_dashboard_stats` RPC, and that RPC requires a verified user and active membership. Confirming the failed runtime predicate needs the verified local DB and the affected owner session. Authorization was not weakened.
+- No visual browser pass or real auth/email workflow is claimed. Production sender identity and SMTP remain owner-managed; no hosted settings were changed.
+
+Suggested commit message: `fix(ui): refine authentication, invitations and workspace access`
+
+## Approved frontend implementation (2026-12-31)
+
+Implemented the React workspace shell and integrated existing authorized UI flows against the approved Northstar reference. Added role-aware navigation, workspace switching, account menu, responsive sidebar/topbar, role-aware dashboard metrics/attention items using `/dashboard`, client search, draft archive control using the existing proposal API, and organization settings/audit screens using the current settings/audit endpoints. Existing auth, intake/editor, edit lease/recovery, generation candidates, review, PDF, delivery, team and operations components remain in place and were styled through shared tokens. No backend, migration, permission, session or API contract changes were made.
+
+| Check | Result | Scope / limits |
+| --- | --- | --- |
+| `npm.cmd run lint` | **Passed** | Frontend and repository lint after UI changes. |
+| `npm.cmd run typecheck` | **Passed** | TypeScript validation after UI changes. |
+| `npm.cmd run test:phase3:unit` | **Passed, 14/14** | Mock generation, schema, budget and candidate regressions. |
+| `npm.cmd run test:phase4:unit` | **Passed, 6/6** | Frozen snapshot/PDF regressions. |
+| `npm.cmd run test:phase5:unit` | **Passed, 6/6** | Delivery state and synthetic provider regressions. |
+| `npm.cmd run build:phase5:local` | **Blocked before compilation** | The guard could not verify the expected local Supabase status at `127.0.0.1:57341`; no database was started, stopped, reset or migrated. |
+| Four-role browser review and screenshots | **Blocked** | Browser access host returned unavailable; local services were not listening on the configured Phase 5 ports. No browser workflow or screenshot is claimed. |
+
+The visual reference informed shared colors, typography, spacing, navigation and responsive cards. Visual comparison and role screenshot evidence remain pending a reachable browser and running verified local environment. The current API supports active-client listing/search and archive actions, but does not expose an archived-client listing endpoint; archived clients therefore are not shown in a separate UI view. Full proposal generation, candidate review, supporting files, version-specific review, approved PDF, delivery and recovery remain tied to the existing backend handlers. Mock generation/email remain clearly identified as mock; no external Claude/email calls were made.
+
+### Final authentication, Team & Access and shared UI corrective pass (2027-01-01)
+
+- Implemented neutral empty password strength, required-field button gating, larger shared typography and controls, inline required labels, the approved verification success card, role-filtered sidebar headings, viewport-anchored account menu, branded access-unavailable/error pages, invitation confirmation/copy feedback, member change confirmation, responsive tables and retained invitation history UI.
+- Added server-side invitation email submission through local Mailpit or configured Resend, with branded content, hashed single-use tokens, truthful provider-submission outcome, status persistence/audit, and authorized token reissue. The additive migration `20270101120000_invitation_email_history.sql` is **not applied** because the expected local database/container and API port were not reachable; history falls back to pending link-only records until applied.
+- The additive invitation migration also closes a confirmed RPC permission gap: it rejects missing active roles and prevents Administrators from inviting or reissuing an Administrator role, even if the request bypasses the UI.
+- Dashboard RPC failures now preserve authorization denials and classify other database failures as retryable service errors with server-only database diagnostics. The reported Owner-only failure cause and fix are **not verified**: local DB reproduction was blocked, so no SQL change is claimed.
+
+Checks for this pass: `npm.cmd run test:auth-ui` Passed (3/3); `npm.cmd run test:ui-corrections` Passed (3/3, synthetic/local-provider guard tests only); `npm.cmd run typecheck` Passed; `npm.cmd run lint` Passed; `git diff --check` Passed. Owner/rep database RPC comparison, actual Mailpit message inspection, migration application and guarded production build are Blocked by unavailable local services. No live email, Claude request, database reset, migration, or deployment was performed.
+
+**Next verification:** restore availability of the configured local Phase 5 Supabase project and app/Inngest processes, then inspect the four roles and representative screens in a browser and record screenshots. Do not migrate or reset either database as part of this UI check.
+
+## Dashboard awaiting-review correction (2027-01-01)
+
+`public.get_dashboard_stats(uuid)` failed for Owner and Manager because both branches counted `public.proposals.reviewer_id`, which does not exist. Assigned review lives on `public.proposal_review_assignments`. Additive migration `20270101110000_dashboard_awaiting_review.sql` replaces the function only. `awaiting_my_review` now counts current in-review assignments for the signed-in owner or manager, matching the authorized review queue and excluding creators, current owners and contributors. Verified identity, active membership, tenant isolation and the existing response keys are unchanged. Previously applied migrations were not edited. The owner-local database on port `55432` was not migrated. The dashboard error notification no longer repeats Retry wording beside the Retry button.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Local apply of `20270101110000` to Phase 5 DB `127.0.0.1:57342` | Passed | Identity-checked container `proposal-platform-phase5-replay-20261231`. No reset. Hosted migrations not applied. |
+| Focused Owner/Manager/Admin/Sales RPC stats | Passed | Synthetic workspace with drafts plus one assigned in-review item. Manager `awaiting_my_review=1`; unassigned manager `0`; owner `0` until independently assigned; contributor and self-review assignments excluded. Cross-tenant and anonymous calls denied. |
+| Owner overview in the browser | Passed | `http://127.0.0.1:3002/.../overview` loaded owner statistics, including Awaiting my review, with no dashboard error. |
+| `npm.cmd run test:ui-corrections` | Passed, 3/3 | Dashboard 503 message no longer includes Retry wording. |
+| `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
+| Complete integration suite | Not run | Focused defect correction only. |
+
+## Invitation email delivery correction (2027-01-01)
+
+Creating a Sales Manager invitation succeeded, but Team API then called `get_invitation_email_context`, which did not exist because additive migration `20270101120000_invitation_email_history.sql` had not been applied. That produced “The invitation exists, but the email could not be prepared.” The invitation row itself remained. Mailpit HTTP `127.0.0.1:57344` and SMTP `57345` were reachable. The migration was applied only to the verified Phase 5 database. Invitation sending now captures mail in local Mailpit while proposal delivery remains on the mock provider. Recorded `email_status` follows the send outcome, and the invitation link remains available when sending fails.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Local apply of `20270101120000` to Phase 5 DB `127.0.0.1:57342` | Passed | No reset. Owner-local database was not migrated. Hosted migrations not applied. |
+| Fresh synthetic Sales Manager invitation through Team API | Passed | `emailStatus=accepted`; database `email_status=accepted`; invitation remained pending. |
+| Mailpit capture | Passed | Branded HTML contained Proposal Platform, Accept invitation and Sales Manager. No external send. |
+| `npm.cmd run test:ui-corrections` | Passed, 3/3 | Disabled sending and non-local Mailpit rejection. |
+| Full integration suite | Not run | Focused invitation-email correction only. |
+
+## Focused password and dashboard UI corrections (2027-01-01)
+
+Register and reset-password already stored password and confirmation in separate React state. Typing a password did not copy into confirmation. The confirmation inputs had no unique `id`. Both new-password fields keep `autoComplete="new-password"` so password managers can still offer and fill a generated password. Confirmation now has distinct IDs `register-password-confirm` and `new-password-confirm`. Dashboard cards now show four role-specific metrics from the existing `get_dashboard_stats` keys, with clearer labels and distinct icons. RPC calculations, review assignment, tenant isolation and role permissions were not changed. No migration was added.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Register and reset-password typing | Passed | Password filled; confirmation stayed empty. Editing one field left the other unchanged. |
+| Owner overview in the browser | Passed | Four cards: Awaiting my review, Team active drafts, Team changes requested, Open invitations. Desktop four-column and 390px two-column layouts remained readable at 14px labels. |
+| Other role card sets | Passed in unit tests | Sales, manager, admin and owner each map to four existing statistic keys. Other role sessions were not opened in the browser. |
+| `npm.cmd run test:ui-corrections` | Passed, 5/5 | Includes role card mapping and independent password-field markup. |
+| `npm.cmd run test:auth-ui` | Passed, 3/3 | Password strength and confirmation schema. |
+| `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
+| Full integration suite | Not run | Focused UI correction only. |

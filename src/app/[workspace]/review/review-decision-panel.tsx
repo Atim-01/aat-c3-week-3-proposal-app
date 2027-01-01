@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { roleLabel } from "@/lib/ui/labels";
 
 type Reviewer = { user_id: string; full_name: string; role: string };
 export function ReviewDecisionPanel(props: { orgId: string; proposalId: string; versionId: string; expectedHash: string; canDecide: boolean; canReassign: boolean; reviewers: Reviewer[] }) {
@@ -35,7 +36,7 @@ export function ReviewDecisionPanel(props: { orgId: string; proposalId: string; 
   }
   return <section className="team-section"><h2>Independent review</h2>
     {props.canDecide ? <><label>Reason for changes or rejection<textarea value={reason} maxLength={2000} onChange={(event) => setReason(event.target.value)} /></label><label>Approval note (optional)<textarea value={approvalNote} maxLength={1000} onChange={(event) => setApprovalNote(event.target.value)} /></label><div className="inline-actions"><button className="primary-button" type="button" disabled={busy} onClick={() => void decide("approved")}>Approve this version</button><button className="quiet-button" type="button" disabled={busy} onClick={() => void decide("changes_requested")}>Request changes</button><button className="quiet-button" type="button" disabled={busy} onClick={() => void decide("rejected")}>Reject</button></div></> : <p>This account cannot decide this version. Decisions require the current assigned independent active owner or manager.</p>}
-    {props.canReassign && props.reviewers.length > 0 && <div className="phase2-form"><h3>Reassign reviewer</h3><label>Eligible reviewer<select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{props.reviewers.map((reviewer) => <option value={reviewer.user_id} key={reviewer.user_id}>{reviewer.full_name} · {reviewer.role}</option>)}</select></label><label>Reason<textarea value={reassignReason} maxLength={500} onChange={(event) => setReassignReason(event.target.value)} /></label><button className="quiet-button" type="button" disabled={busy} onClick={() => void reassign()}>Record reassignment</button></div>}
+    {props.canReassign && props.reviewers.length > 0 && <div className="phase2-form"><h3>Reassign reviewer</h3><label>Eligible reviewer<select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{props.reviewers.map((reviewer) => <option value={reviewer.user_id} key={reviewer.user_id}>{reviewer.full_name} · {roleLabel(reviewer.role)}</option>)}</select></label><label>Reason<textarea value={reassignReason} maxLength={500} onChange={(event) => setReassignReason(event.target.value)} /></label><button className="quiet-button" type="button" disabled={busy} onClick={() => void reassign()}>Record reassignment</button></div>}
     <p className="form-hint" role="status">{message}</p>
   </section>;
 }

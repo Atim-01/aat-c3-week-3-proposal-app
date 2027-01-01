@@ -19,6 +19,8 @@
     "test:phase1": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase1.ps1",
     "test:phase2": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase2.ps1",
     "test:phase2:recovery": "node --test tests/unit/phase2-recovery.test.mjs",
+    "test:auth-ui": "node --conditions=react-server --import tsx --test tests/unit/auth-ui-validation.test.ts",
+    "test:ui-corrections": "node --conditions=react-server --import tsx --test tests/unit/ui-corrections.test.ts",
     "test:phase3:unit": "node --conditions=react-server --import tsx --test tests/unit/phase3-generation.test.ts",
     "test:phase4:unit": "node --conditions=react-server --import tsx --test tests/unit/phase4-pdf.test.ts",
     "test:phase5:unit": "node --conditions=react-server --import tsx --test tests/unit/phase5-delivery.test.ts",
