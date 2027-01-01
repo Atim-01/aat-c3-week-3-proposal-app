@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BasketIcon } from "@/components/action-icons";
+import { BasketIcon, CopyIcon } from "@/components/action-icons";
 import { AppDialog } from "@/components/app-dialog";
 import { proposalReference, statusLabel } from "@/lib/intake/fields";
+import { canDuplicateProposal } from "@/lib/proposals/duplicate";
+import { DuplicateProposalDialog } from "./duplicate-proposal-dialog";
 import { NewProposalDialog } from "./new-proposal-dialog";
 
 type Proposal = {
@@ -24,6 +26,8 @@ export function ProposalList({ orgId, workspace, currentUserId, role }: { orgId:
   const [busyId, setBusyId] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<Proposal | null>(null);
+  const [duplicateTarget, setDuplicateTarget] = useState<Proposal | null>(null);
+  const canDuplicate = canDuplicateProposal(role);
 
   const load = useCallback(async () => {
     setLoading(true); setMessage("");
@@ -72,22 +76,22 @@ export function ProposalList({ orgId, workspace, currentUserId, role }: { orgId:
     : [["active", "Active"], ["archived", "Archived"]];
 
   return (
-    <div className="directory-page">
+    <div className="directory-page proposals-directory">
       <div className="page-title-row">
         <div>
           <h1>{wide ? "Team proposals" : "Proposals"}</h1>
         </div>
         {role !== "admin" && <button type="button" className="primary-button" onClick={() => setCreateOpen(true)}>+ New proposal</button>}
       </div>
-      <section className="directory-card">
-        <div className="directory-toolbar">
+      <section className="directory-card proposals-card">
+        <div className="directory-toolbar proposals-toolbar">
           <div className="view-tabs" role="tablist" aria-label="Proposal views">
             {views.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "is-active" : ""} onClick={() => setView(id)}>{label}</button>)}
           </div>
-          <div className="directory-filters">
-            <label className="directory-search">Search proposals<input type="search" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Title, client or reference" maxLength={120} /></label>
-            {wide && <label>Owner<select value={owner} onChange={(event) => setOwner(event.target.value)}><option value="all">All owners</option>{owners.map((name) => <option key={name}>{name}</option>)}</select></label>}
-            <label>Status<select value={status} onChange={(event) => setStatus(event.target.value)}>
+          <div className="directory-filters proposals-filters">
+            <label className="directory-search"><span className="sr-only">Search proposals</span><input type="search" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Title, client or reference" maxLength={120} /></label>
+            {wide && <label><span className="sr-only">Owner</span><select value={owner} onChange={(event) => setOwner(event.target.value)}><option value="all">All owners</option>{owners.map((name) => <option key={name}>{name}</option>)}</select></label>}
+            <label><span className="sr-only">Status</span><select value={status} onChange={(event) => setStatus(event.target.value)}>
               <option value="">All statuses</option>
               <option value="draft">Draft</option>
               <option value="in_review">In review</option>
@@ -101,7 +105,7 @@ export function ProposalList({ orgId, workspace, currentUserId, role }: { orgId:
         {message && <p className="status-banner" role="status">{message}</p>}
         {loading ? <p className="empty-state" role="status">Loading proposals…</p> : visible.length ? (
           <div className="table-scroll">
-            <table className="directory-table">
+            <table className="directory-table proposals-table">
               <thead>
                 <tr>
                   <th>Proposal and client</th>
@@ -128,12 +132,15 @@ export function ProposalList({ orgId, workspace, currentUserId, role }: { orgId:
                         <div className="table-sub">Reviewer: {proposal.reviewer_name || "Not assigned"}</div>
                       </td>
                       <td className="mono-ref">{proposal.reference || proposalReference(proposal.id)}</td>
-                      <td>v{proposal.version_no}</td>
+                      <td className="proposals-version">v{proposal.version_no}</td>
                       <td><span className={`status-chip status-${proposal.status}`}>{statusLabel(proposal.status)}</span></td>
-                      <td>{new Date(proposal.updated_at).toLocaleString()}</td>
-                      <td className="is-right directory-actions">
-                        {canArchive && <button type="button" className="icon-action is-danger" disabled={Boolean(busyId)} aria-label={`Archive ${proposal.title}`} title="Archive" onClick={() => setArchiveTarget(proposal)}><BasketIcon /></button>}
-                        <Link className="text-action is-primary" href={action.href}>{action.label} →</Link>
+                      <td className="proposals-updated">{new Date(proposal.updated_at).toLocaleString()}</td>
+                      <td className="is-right">
+                        <div className="directory-actions">
+                          {canDuplicate && <button type="button" className="icon-action" disabled={Boolean(busyId)} aria-label={`Duplicate intake from ${proposal.title}`} title="Duplicate intake" onClick={() => setDuplicateTarget(proposal)}><CopyIcon /></button>}
+                          {canArchive && <button type="button" className="icon-action is-danger" disabled={Boolean(busyId)} aria-label={`Archive ${proposal.title}`} title="Archive" onClick={() => setArchiveTarget(proposal)}><BasketIcon /></button>}
+                          <Link className="text-action is-primary" href={action.href}>{action.label} →</Link>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -144,6 +151,7 @@ export function ProposalList({ orgId, workspace, currentUserId, role }: { orgId:
         ) : <p className="empty-state">No proposals match this view. Start with a client and a verified intake.</p>}
       </section>
       <NewProposalDialog orgId={orgId} workspace={workspace} open={createOpen} onClose={() => setCreateOpen(false)} />
+      {duplicateTarget && <DuplicateProposalDialog orgId={orgId} workspace={workspace} proposalId={duplicateTarget.id} title={duplicateTarget.title} open onClose={() => setDuplicateTarget(null)} />}
       <AppDialog title={archiveTarget ? `Archive “${archiveTarget.title}”?` : "Archive proposal"} open={Boolean(archiveTarget)} onClose={() => setArchiveTarget(null)} danger>
         <p>The saved draft and history will be retained. Editing on this draft will stop.</p>
         <div className="dialog-actions">

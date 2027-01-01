@@ -16,6 +16,15 @@ export function PenIcon() {
   );
 }
 
+export function CopyIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="8.2" y="8.2" width="11.2" height="11.2" rx="2" />
+      <path d="M15.8 8.2V6.4A2.2 2.2 0 0 0 13.6 4.2H6.4A2.2 2.2 0 0 0 4.2 6.4v7.2A2.2 2.2 0 0 0 6.4 15.8H8.2" />
+    </svg>
+  );
+}
+
 export function BasketIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

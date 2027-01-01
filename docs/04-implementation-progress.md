@@ -967,3 +967,33 @@ Targeted corrections only. Supporting-material Remove, Retry and Include control
 | Live Claude | Not run by this pass | No generation was started on the verification proposal |
 
 A failed supporting-file row from a storage timeout remains on proposal `e083e589-5ab6-4951-a235-1e40c424ee6c` until it is removed. Changes remain uncommitted.
+
+## Duplicate intake (2027-01-01)
+
+Owner request: duplicate a proposal by copying the saved intake, not the generated proposal document. This is an approved addition; the original Koya assets and v1.1 specs do not define duplication.
+
+**Implemented**
+
+- Guarded RPC `duplicate_proposal_intake` copies the current version’s committed intake and commercial values into a new draft owned by the duplicator. The copy is version 1, revision 0, with an empty proposal document. Generated sections, supporting files, review, approval, PDF and delivery stay on the source. Audit action `PROPOSAL_INTAKE_DUPLICATED` records source IDs only.
+- Follow-up migration `20270101201000_duplicate_proposal_intake_qualify.sql` qualifies `proposal_versions` columns after the first local apply hit an ambiguous `proposal_id` error.
+- Same-origin authenticated POST `/api/organizations/[orgId]/proposals/[proposalId]/duplicate`.
+- Duplicate intake on the proposal list, draft editor and frozen workspace. Default title `{title} (copy)`. The control is hidden for administrators to match the current `+ New proposal` UI.
+
+**Changed files:** `supabase/migrations/20270101200000_duplicate_proposal_intake.sql`, `supabase/migrations/20270101201000_duplicate_proposal_intake_qualify.sql`, `src/lib/proposals/duplicate.ts`, `src/app/api/organizations/[orgId]/proposals/[proposalId]/duplicate/route.ts`, `src/app/[workspace]/proposals/duplicate-proposal-dialog.tsx`, `src/app/[workspace]/proposals/list.tsx`, `src/app/[workspace]/proposals/[proposalId]/editor.tsx`, `src/app/[workspace]/proposals/[proposalId]/frozen-workspace.tsx`, `src/app/[workspace]/proposals/[proposalId]/page.tsx`, `src/app/[workspace]/review/[proposalId]/[versionId]/page.tsx`, `src/components/action-icons.tsx`, `src/lib/db/database.types.ts`, `tests/unit/duplicate-proposal.test.ts`, `tests/integration/duplicate-proposal.mjs`, `package.json`, `README.md`, and this log.
+
+**Migration boundary:** both additive migrations were applied to the isolated local stacks at `127.0.0.1:55431` and the Phase 5 local stack at `127.0.0.1:57341`. Hosted Supabase was not migrated.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `npm.cmd run test:duplicate-proposal` | Passed, 3/3 | Not applicable |
+| Local RPC integration on `127.0.0.1:55431` | Passed: copy intake/commercial, empty document, source unchanged, cross-tenant denial | Mock / local Auth |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with existing warnings | Not applicable |
+| `npm.cmd run build` | Passed; `/duplicate` route included | Not applicable |
+| Browser: save distinctive intake/pricing, Duplicate intake from workspace | Passed | Local app at `http://localhost:3002`; mock AI; no Claude call |
+| Browser: new draft title, copied intake steps 1–3, empty editor, no supporting files | Passed | Same local session |
+| Browser: list Duplicate intake dialog; original proposal unchanged | Passed | Same local session |
+| Hosted migration | Not run | Requires owner approval |
+| Live Claude | Not run | Duplication does not call the provider |
+
+The Phase 5 disposable replay script still pins the earlier reviewed migration set and was not rerun. Changes remain uncommitted.

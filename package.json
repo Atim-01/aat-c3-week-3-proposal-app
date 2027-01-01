@@ -21,6 +21,7 @@
     "test:phase2:recovery": "node --test tests/unit/phase2-recovery.test.mjs",
     "test:auth-ui": "node --conditions=react-server --import tsx --test tests/unit/auth-ui-validation.test.ts",
     "test:ui-corrections": "node --conditions=react-server --import tsx --test tests/unit/ui-corrections.test.ts",
+    "test:duplicate-proposal": "node --conditions=react-server --import tsx --test tests/unit/duplicate-proposal.test.ts",
     "test:intake-csv": "node --conditions=react-server --import tsx --test tests/unit/intake-csv.test.ts",
     "test:phase3:unit": "node --conditions=react-server --import tsx --test tests/unit/phase3-generation.test.ts",
     "test:phase4:unit": "node --conditions=react-server --import tsx --test tests/unit/phase4-pdf.test.ts",

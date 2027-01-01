@@ -8,6 +8,7 @@ import { SubmissionPanel } from "./submission-panel";
 import { DeliveryPreferencesPanel } from "./delivery-preferences-panel";
 import { IntakeWizard } from "./intake-wizard";
 import { AppDialog } from "@/components/app-dialog";
+import { DuplicateProposalButton } from "../duplicate-proposal-dialog";
 import { proposalReference, statusLabel, normalizeIntake, type IntakeRecord } from "@/lib/intake/fields";
 import { canOpenIntakeStep, completedIntakeSteps, firstInvalidIntakeStep, intakeStepIsValid, validateIntakeStep, type IntakeStepIssue } from "@/lib/intake/steps";
 import { canRetryGeneration, generationFailureMessage, generationStageIndex, intakeGenerationPhase, isGenerationBusy, latestFullGeneration, shouldRecoverIntakeGeneration, type GenerationCandidateView, type GenerationOperationView } from "@/lib/proposals/generation-progress";
@@ -53,7 +54,7 @@ function normalizedIntake(value: Record<string, unknown>): Intake { return norma
 function sameDraft(leftIntake: Intake, leftCommercial: Commercial, rightIntake: Record<string, unknown>, rightCommercial: Record<string, unknown>) {
   return sameDraftSnapshot({ intake: normalizedIntake(leftIntake), commercial: inputCommercial(leftCommercial) }, { intake: normalizedIntake(rightIntake), commercial: inputCommercial(rightCommercial) });
 }
-export function DraftEditor(props: { orgId: string; proposalId: string; workspace: string; currentUserId: string; ownerId: string; ownerEpoch: number; status: string; versionId: string; versionNo: number; title: string; clientName: string; ownerName: string; reviewerName: string; initialTab?: string; initialRevision: number; initialIntake: Record<string, unknown>; initialCommercial: Record<string, unknown>; initialDocument: ProposalDocument; members: { user_id: string; email: string; full_name: string; role: string; status: string }[]; canReassign: boolean; contactEmail: string; files: FileRow[]; history: unknown; gaps?: { message: string }[] }) {
+export function DraftEditor(props: { orgId: string; proposalId: string; workspace: string; currentUserId: string; ownerId: string; ownerEpoch: number; status: string; versionId: string; versionNo: number; title: string; clientName: string; ownerName: string; reviewerName: string; initialTab?: string; initialRevision: number; initialIntake: Record<string, unknown>; initialCommercial: Record<string, unknown>; initialDocument: ProposalDocument; members: { user_id: string; email: string; full_name: string; role: string; status: string }[]; canReassign: boolean; canDuplicate: boolean; contactEmail: string; files: FileRow[]; history: unknown; gaps?: { message: string }[] }) {
   const [intake, setIntake] = useState<Intake>(() => normalizedIntake(props.initialIntake));
   const [commercial, setCommercial] = useState<Commercial>(() => inputCommercial(props.initialCommercial));
   const persistedDraftRef = useRef({ intake: normalizedIntake(props.initialIntake), commercial: inputCommercial(props.initialCommercial), revision: props.initialRevision });
@@ -596,6 +597,7 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
       <div className="hero-actions">
         <span className={`save-badge${saveState === "dirty" || hasPendingChanges ? " is-unsaved" : ""}${!lease && readOnly ? " is-readonly" : ""}`}>{readOnly && hasUnsaved ? saveLabel : readOnly && !lease ? "Read-only" : saveLabel}</span>
         {lease && leaseAccess !== "active" && <button type="button" className="primary-button" disabled={!networkOnline || revalidating} onClick={() => void retrySave()}>{revalidating ? "Checking access…" : "Verify editing access"}</button>}
+        {props.canDuplicate && <DuplicateProposalButton orgId={props.orgId} workspace={props.workspace} proposalId={props.proposalId} title={props.title} />}
         {props.status === "draft" && props.ownerId === props.currentUserId && <button type="button" className={lease ? "secondary-button" : "quiet-button"} onClick={() => changeTab("review")}>Submit for review</button>}
         {(props.canReassign || props.status === "draft") && <div className="actions-menu" ref={actionsRef}>
           <button ref={actionsTrigger} type="button" className="quiet-button" aria-haspopup="menu" aria-expanded={actionsOpen} onClick={() => setActionsOpen((open) => !open)}>More actions</button>

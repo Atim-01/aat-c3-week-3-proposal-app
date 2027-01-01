@@ -6,6 +6,7 @@ import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentati
 import { PdfExportPanel } from "./pdf-export-panel";
 import { DeliveryPanel } from "./delivery-panel";
 import { RevisionButton } from "./revision-button";
+import { DuplicateProposalButton } from "../duplicate-proposal-dialog";
 import { ReviewDecisionPanel } from "../../review/review-decision-panel";
 import type { ProposalSection } from "@/lib/db/database.types";
 
@@ -15,7 +16,7 @@ const labels: Record<string, string> = { executive_summary: "Executive summary",
 const order = Object.keys(labels);
 type Tab = "intake" | "editor" | "review" | "delivery" | "history";
 
-export function FrozenWorkspace(props: { orgId: string; workspace: string; proposalId: string; versionId: string; versionNo: number; status: string; title: string; clientName: string; ownerName: string; reviewerName: string; snapshot: unknown; snapshotHash: string; ownerId: string; currentUserId: string; history: unknown; canExport: boolean; canResolveDelivery: boolean; initialTab?: string; canDecide: boolean; canReassign?: boolean; reviewers?: { user_id: string; full_name: string; role: string }[] }) {
+export function FrozenWorkspace(props: { orgId: string; workspace: string; proposalId: string; versionId: string; versionNo: number; status: string; title: string; clientName: string; ownerName: string; reviewerName: string; snapshot: unknown; snapshotHash: string; ownerId: string; currentUserId: string; history: unknown; canExport: boolean; canResolveDelivery: boolean; canDuplicate: boolean; initialTab?: string; canDecide: boolean; canReassign?: boolean; reviewers?: { user_id: string; full_name: string; role: string }[] }) {
   const [tab, setTab] = useState<Tab>(["intake", "editor", "review", "delivery", "history"].includes(props.initialTab ?? "") ? props.initialTab as Tab : props.status === "approved" || props.status === "released" ? "delivery" : "review");
   const snapshot = record(props.snapshot);
   const client = record(snapshot.client);
@@ -51,6 +52,7 @@ export function FrozenWorkspace(props: { orgId: string; workspace: string; propo
       </div>
       <div className="hero-actions">
         <span className="save-badge">Read-only · frozen version</span>
+        {props.canDuplicate && <DuplicateProposalButton orgId={props.orgId} workspace={props.workspace} proposalId={props.proposalId} title={props.title} />}
         {props.ownerId === props.currentUserId && ["approved", "released", "changes_requested", "rejected"].includes(props.status) && <RevisionButton orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} snapshotHash={props.snapshotHash} />}
       </div>
     </header>

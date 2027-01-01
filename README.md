@@ -65,6 +65,12 @@ Use `npm.cmd run dev:phase5:local` to start the existing app on port 3002 with p
 
 See [the Phase 5 setup and validation runbook](docs/phase5-setup-and-validation.md), [the hosted and final-release gates](docs/phase5-hosted-and-release-validation.md), and [the T01–T07 / edge-case evidence matrix](docs/phase5-evidence-matrix.md). Phase 5 is a local implementation checkpoint, not deployed acceptance. No hosted Phase 3–5 migrations, real Claude request, real email, Inngest Cloud event, or deployment is included.
 
+## Duplicate intake
+
+A readable proposal can be duplicated from the proposal list or workspace. Duplication copies the saved intake and verified pricing into a new independent draft owned by the person who duplicated it. The default title is `{title} (copy)`. Generated proposal text, supporting files, review, approval, PDF and delivery stay on the original. The new draft starts at version 1, revision 0, with an empty proposal document.
+
+The Duplicate intake control follows the current create UI and is hidden for administrators. The database still requires a readable source, an active usable client, and a valid committed intake/commercial payload. Apply the additive local migrations `20270101200000_duplicate_proposal_intake.sql` and `20270101201000_duplicate_proposal_intake_qualify.sql` before using this flow. Hosted databases are not migrated without owner approval.
+
 ## Validation commands
 
 ```powershell
@@ -75,6 +81,7 @@ npm.cmd run test:phase3:unit
 npm.cmd run test:phase4:unit
 npm.cmd run test:phase5:unit
 npm.cmd run test:phase2:recovery
+npm.cmd run test:duplicate-proposal
 git diff --check
 ```
 
