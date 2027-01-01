@@ -14,7 +14,7 @@ export async function GET(request: Request, { params }: Context) {
   const versionId = new URL(request.url).searchParams.get("versionId");
   if (!versionId || !uuid.safeParse(versionId).success) return privateJson({ error: "A current proposal version is required." }, 400);
   const { data, error } = await workspace.supabase.rpc("get_proposal_submission_readiness", { p_org_id: orgId, p_proposal_id: proposalId, p_version_id: versionId });
-  if (error) return privateJson({ error: "Submission readiness is unavailable for this proposal." }, 404);
+  if (error) return privateJson({ error: "Submission readiness is unavailable for this proposal." }, error.code === "42501" ? 403 : 503);
   return privateJson(data);
 }
 

@@ -1,0 +1,58 @@
+export type GenerationOperationView = {
+  id: string;
+  kind: string;
+  status: string;
+  last_error_code: string | null;
+  candidate_id?: string | null;
+};
+
+export type GenerationCandidateView = {
+  id: string;
+  kind: string;
+  state: string;
+};
+
+export type IntakeGenerationPhase = "idle" | "loading" | "success" | "failure";
+
+const BUSY_STATUSES = new Set(["queued", "running", "unknown"]);
+
+export function isGenerationBusy(status: string | undefined): boolean {
+  return Boolean(status && BUSY_STATUSES.has(status));
+}
+
+export function generationProgressMessage(status: string | undefined): string {
+  if (status === "queued") return "Preparing your client requirements";
+  if (status === "running") return "Generating your proposal";
+  if (status === "unknown") return "Confirming the generation result";
+  return "Generating your proposal";
+}
+
+export function generationFailureMessage(operation: GenerationOperationView | undefined): string {
+  const code = operation?.last_error_code ?? "";
+  if (operation?.status === "unknown") return "The generation result could not be confirmed. Saved intake was not changed. Check the status before trying again.";
+  if (operation?.status === "stale") return "This generation result is no longer current. Saved intake was not changed.";
+  if (code === "budget_exhausted" || code === "provider_not_configured") return "Generation is unavailable with the current provider configuration. Saved intake was not changed.";
+  if (code === "context_unavailable") return "The saved intake could not be loaded for generation. Saved intake was not changed.";
+  return "Generation failed. Saved intake was not changed.";
+}
+
+export function latestFullGeneration(operations: GenerationOperationView[]): GenerationOperationView | undefined {
+  return operations.find((operation) => operation.kind === "generate_full");
+}
+
+export function pendingFullCandidate(candidates: GenerationCandidateView[]): GenerationCandidateView | undefined {
+  return candidates.find((candidate) => candidate.kind === "generate_full" && (candidate.state === "pending" || candidate.state === "stale"));
+}
+
+export function intakeGenerationPhase(operations: GenerationOperationView[], candidates: GenerationCandidateView[]): IntakeGenerationPhase {
+  const latest = latestFullGeneration(operations);
+  if (isGenerationBusy(latest?.status) || operations.some((operation) => isGenerationBusy(operation.status))) return "loading";
+  if (pendingFullCandidate(candidates)) return "success";
+  if (latest && (latest.status === "failed" || latest.status === "unknown" || latest.status === "stale") && !pendingFullCandidate(candidates)) return "failure";
+  return "idle";
+}
+
+export function shouldRecoverIntakeGeneration(operations: GenerationOperationView[], candidates: GenerationCandidateView[]): boolean {
+  const phase = intakeGenerationPhase(operations, candidates);
+  return phase === "loading" || phase === "success" || phase === "failure";
+}

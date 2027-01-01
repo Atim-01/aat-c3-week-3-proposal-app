@@ -1,11 +1,11 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { DraftEditor } from "./editor";
-import { FrozenProposalView } from "./frozen-proposal";
+import { FrozenWorkspace } from "./frozen-workspace";
 
-export default async function ProposalPage({ params }: { params: Promise<{ workspace: string; proposalId: string }> }) {
+export default async function ProposalPage({ params, searchParams }: { params: Promise<{ workspace: string; proposalId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { workspace, proposalId } = await params;
+  const { tab } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user?.email_confirmed_at) redirect("/login");
@@ -15,19 +15,30 @@ export default async function ProposalPage({ params }: { params: Promise<{ works
   if (!membership) notFound();
   const { data: proposal } = await supabase.from("proposals").select("id,client_id,title,status,owner_id,created_by,owner_epoch,current_version_id,updated_at,archived_at").eq("org_id", org.id).eq("id", proposalId).maybeSingle();
   if (!proposal) notFound();
-  const [{ data: version }, { data: client }, { data: files }, { data: members }, historyResponse] = await Promise.all([
+  const [{ data: version }, { data: client }, { data: files }, { data: members }, historyResponse, { data: assignment }, { data: ownerProfile }] = await Promise.all([
     supabase.from("proposal_versions").select("id,version_no,revision,intake,commercial,proposal_document,client_snapshot,document_gaps,document_warnings,submitted_at,submitted_by,frozen_snapshot,snapshot_hash,updated_at").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("id", proposal.current_version_id).maybeSingle(),
     supabase.from("clients").select("id,company_name,contact_name,contact_email").eq("org_id", org.id).eq("id", proposal.client_id).maybeSingle(),
     supabase.from("supporting_files").select("id,original_name,mime_type,byte_size,state,extraction_error,created_at").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("version_id", proposal.current_version_id).order("created_at"),
-    supabase.rpc("list_team_members", { p_org_id: org.id }),
+    membership.role === "owner" || membership.role === "admin" ? supabase.rpc("list_team_members", { p_org_id: org.id }) : Promise.resolve({ data: [] }),
     supabase.rpc("list_proposal_version_history", { p_org_id: org.id, p_proposal_id: proposal.id, p_limit: 100 }),
+    supabase.from("proposal_review_assignments").select("reviewer_id,assignment_no").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("version_id", proposal.current_version_id).order("assignment_no", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("profiles").select("full_name,email").eq("id", proposal.owner_id).maybeSingle(),
   ]);
   if (!version) notFound();
+  const { data: reviewerProfile } = assignment?.reviewer_id ? await supabase.from("profiles").select("full_name,email").eq("id", assignment.reviewer_id).maybeSingle() : { data: null };
   const frozenSnapshot = version.frozen_snapshot;
   const canExport = membership.role === "owner" || membership.role === "admin" || membership.role === "manager" || (membership.role === "sales_rep" && proposal.owner_id === user.id);
   const canResolveDelivery = membership.role === "owner" || membership.role === "admin" || membership.role === "manager";
-  return <main className="workspace-shell"><header className="workspace-header"><Link className="brand" href="/workspaces"><span className="brand-mark">P</span> Proposal Platform</Link><div className="header-actions"><Link href={`/${org.slug}/proposals`}>All proposals</Link>{(membership.role === "owner" || membership.role === "manager") && <Link href={`/${org.slug}/review`}>Review queue</Link>}{(membership.role === "owner" || membership.role === "admin" || membership.role === "manager") && <Link href={`/${org.slug}/operations`}>Operations</Link>}<form action="/api/auth/logout" method="post"><button className="quiet-button">Sign out</button></form></div></header>
-    <section className="workspace-content"><p className="eyebrow">{proposal.status.replaceAll("_", " ")} · {org.display_name}</p><h1>{proposal.title}</h1><p>{client?.company_name ?? "Client"} · version {version.version_no}</p>
-      {frozenSnapshot && version.snapshot_hash ? <FrozenProposalView orgId={org.id} workspace={org.slug} proposalId={proposal.id} versionId={version.id} versionNo={version.version_no} status={proposal.status} snapshot={frozenSnapshot} snapshotHash={version.snapshot_hash} ownerId={proposal.owner_id} currentUserId={user.id} history={historyResponse.data ?? []} canExport={canExport} canResolveDelivery={canResolveDelivery} /> : <DraftEditor orgId={org.id} proposalId={proposal.id} workspace={org.slug} currentUserId={user.id} ownerId={proposal.owner_id} ownerEpoch={proposal.owner_epoch} status={proposal.status} versionId={version.id} initialRevision={version.revision} initialIntake={version.intake} initialCommercial={version.commercial} initialDocument={version.proposal_document as import("@/lib/db/database.types").ProposalDocument} members={(members ?? []).filter((m) => m.status === "active")} canReassign={user.id === proposal.owner_id || (members ?? []).some((m) => m.user_id === user.id && (m.role === "owner" || m.role === "admin"))} contactEmail={String(client?.contact_email ?? "")} files={files ?? []} />}
-    </section></main>;
+  const ownerName = ownerProfile?.full_name || ownerProfile?.email || "Assigned owner";
+  const reviewerName = reviewerProfile?.full_name || reviewerProfile?.email || "";
+  const gaps = (Array.isArray(version.document_gaps) ? version.document_gaps : []).flatMap((gap) => gap && typeof gap === "object" && "message" in gap ? [{ message: String((gap as { message?: unknown }).message ?? "") }] : []);
+  let canDecide = false;
+  if (frozenSnapshot && version.snapshot_hash && proposal.status === "in_review") {
+    const { data: detail } = await supabase.rpc("get_proposal_review_detail", { p_org_id: org.id, p_proposal_id: proposal.id, p_version_id: version.id });
+    canDecide = Boolean(detail && typeof detail === "object" && !Array.isArray(detail) && (detail as { canDecide?: unknown }).canDecide === true);
+  }
+  if (frozenSnapshot && version.snapshot_hash) {
+    return <FrozenWorkspace orgId={org.id} workspace={org.slug} proposalId={proposal.id} versionId={version.id} versionNo={version.version_no} status={proposal.status} title={proposal.title} clientName={client?.company_name ?? "Client"} ownerName={ownerName} reviewerName={reviewerName} snapshot={frozenSnapshot} snapshotHash={version.snapshot_hash} ownerId={proposal.owner_id} currentUserId={user.id} history={historyResponse.data ?? []} canExport={canExport} canResolveDelivery={canResolveDelivery} initialTab={tab} canDecide={canDecide} />;
+  }
+  return <DraftEditor orgId={org.id} proposalId={proposal.id} workspace={org.slug} currentUserId={user.id} ownerId={proposal.owner_id} ownerEpoch={proposal.owner_epoch} status={proposal.status} versionId={version.id} versionNo={version.version_no} title={proposal.title} clientName={client?.company_name ?? "Client"} ownerName={ownerName} reviewerName={reviewerName} initialTab={tab} initialRevision={version.revision} initialIntake={version.intake} initialCommercial={version.commercial} initialDocument={version.proposal_document as import("@/lib/db/database.types").ProposalDocument} members={(members ?? []).filter((member) => member.status === "active")} canReassign={membership.role === "owner" || membership.role === "admin"} contactEmail={String(client?.contact_email ?? "")} files={files ?? []} history={historyResponse.data ?? []} gaps={gaps} />;
 }

@@ -93,7 +93,10 @@ export async function renderApprovedProposalPdf(input: unknown, approvedContentH
     const section = sections.get(key)!;
     if (key === "investment") {
       doc.fillColor(brand).font("LiberationBold").fontSize(16).text(labels[key]);
-      doc.moveDown(0.25).fillColor("#1b2630").font("Liberation").fontSize(10).text(formatCanonicalCommercial(snapshot.commercial), { lineGap: 3 });
+      const commercialKind = String(snapshot.commercial.kind ?? "");
+      const frozenInvestment = plainText(section.body);
+      const investmentText = commercialKind === "fixed" || commercialKind === "range" || !frozenInvestment.startsWith("Currency:") ? formatCanonicalCommercial(snapshot.commercial) : frozenInvestment;
+      doc.moveDown(0.25).fillColor("#1b2630").font("Liberation").fontSize(10).text(investmentText, { lineGap: 3 });
     } else {
       const body = plainText(section.body);
       if (!body) throw new Error(`Frozen section ${key} is empty.`);

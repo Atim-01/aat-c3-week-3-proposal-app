@@ -11,15 +11,32 @@ export function SubmissionPanel(props: { orgId: string; proposalId: string; vers
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [reviewerId, setReviewerId] = useState("");
   const [status, setStatus] = useState("");
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "failed" | "denied">("loading");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const endpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}/submission`;
   const refresh = useCallback(async () => {
-    const response = await fetch(`${endpoint}?versionId=${encodeURIComponent(props.versionId)}`, { cache: "no-store" }).catch(() => null);
+    setLoadState("loading");
+    const requestReadiness = () => fetch(`${endpoint}?versionId=${encodeURIComponent(props.versionId)}`, { cache: "no-store" }).catch(() => null);
+    let response = await requestReadiness();
+    if (response?.status === 401) {
+      await new Promise((resolve) => window.setTimeout(resolve, 250));
+      response = await requestReadiness();
+    }
     const data = await response?.json().catch(() => null);
-    if (!response?.ok || !data || !Array.isArray(data.blockers)) { setStatus("Submission readiness could not be confirmed. Retry before freezing this version."); return; }
+    if (response?.status === 401 || response?.status === 403 || response?.status === 404) {
+      setReadiness(null); setLoadState("denied");
+      setStatus("Review readiness could not be loaded because this draft is not available to the current session.");
+      return;
+    }
+    if (!response?.ok || !data || !Array.isArray(data.blockers) || !Array.isArray(data.eligibleReviewers)) {
+      setReadiness(null); setLoadState("failed");
+      setStatus("Submission readiness could not be confirmed. Retry before freezing this version.");
+      return;
+    }
     const next = data as Readiness;
     setReadiness(next);
+    setLoadState("ready");
     setReviewerId((current) => next.eligibleReviewers.some((item) => item.userId === current) ? current : next.eligibleReviewers[0]?.userId ?? "");
     setStatus("");
   }, [endpoint, props.versionId]);
@@ -42,12 +59,15 @@ export function SubmissionPanel(props: { orgId: string; proposalId: string; vers
   }
 
   return <section className="team-section" aria-labelledby="submission-heading">
-    <h2 id="submission-heading">Submit for independent review</h2>
-    <p>Submission freezes the exact current revision and its canonical commercial data. The reviewer cannot be the creator, assigned owner or a proposal contributor.</p>
-    {readiness?.eligibleReviewers.length ? <label>Assigned reviewer<select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{readiness.eligibleReviewers.map((reviewer) => <option key={reviewer.userId} value={reviewer.userId}>{reviewer.fullName} · {roleLabel(reviewer.role)}</option>)}</select></label> : <p className="form-hint">No independent active owner or manager is currently eligible.</p>}
-    {readiness?.blockers.length ? <div className="recovery-callout"><strong>Resolve these blockers before submission</strong><ul>{readiness.blockers.map((item, index) => <li key={`${item.code}-${index}`}>{item.message}</li>)}</ul></div> : readiness?.ready ? <p className="form-hint">The saved version currently meets submission checks.</p> : <p className="form-hint">Checking completeness and canonical source references…</p>}
+    <h2 id="submission-heading">Submit for review</h2>
+    {loadState === "loading" ? <p className="form-hint">Loading reviewers…</p> : null}
+    {loadState === "failed" || loadState === "denied" ? <p className="status-banner is-warn">Reviewers could not be loaded.</p> : null}
+    {loadState === "ready" && readiness?.eligibleReviewers.length ? <label><span>Assigned reviewer</span><select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{readiness.eligibleReviewers.map((reviewer) => <option key={reviewer.userId} value={reviewer.userId}>{reviewer.fullName} · {roleLabel(reviewer.role)}</option>)}</select></label> : null}
+    {loadState === "ready" && readiness && !readiness.eligibleReviewers.length ? <p className="form-hint">No independent active owner or manager is currently eligible.</p> : null}
+    {readiness?.blockers.length ? <div className="recovery-callout"><strong>Resolve these blockers before submission</strong><ul>{readiness.blockers.map((item, index) => <li key={`${item.code}-${index}`}>{item.message}</li>)}</ul></div> : null}
     {readiness?.warnings.length ? <div className="recovery-callout"><strong>Review before freezing</strong><ul>{readiness.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div> : null}
-    {props.pendingChanges && <p className="editor-message">Save intake and section edits before submission. The server rechecks the saved revision.</p>}
+    {props.pendingChanges && <p className="editor-message">Save intake and section edits before submission.</p>}
+    {!props.lease && <p className="form-hint">Start editing to submit.</p>}
     <div className="inline-actions"><button type="button" className="primary-button" disabled={loading || !readiness?.ready || !props.canSubmit || props.pendingChanges || !reviewerId || !props.lease} onClick={() => void submit()}>{loading ? "Submitting…" : "Freeze and submit"}</button><button type="button" className="quiet-button" disabled={loading} onClick={() => void refresh()}>Refresh checks</button></div>
     <p className="form-hint" role="status">{status}</p>
   </section>;

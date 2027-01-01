@@ -60,6 +60,28 @@ test("invitation sending reports disabled configuration without claiming deliver
   }
 });
 
+test("client dialogs keep required marks inline and expose restore", () => {
+  const dialog = readFileSync(new URL("../../src/components/app-dialog.tsx", import.meta.url), "utf8");
+  const clientsUi = readFileSync(new URL("../../src/app/[workspace]/clients/panel.tsx", import.meta.url), "utf8");
+  assert.match(dialog, /onCloseRef/);
+  assert.match(dialog, /input:not\(\[disabled\]\)/);
+  assert.match(clientsUi, /Restore client/);
+  assert.match(clientsUi, /<span>Company name <span className="required-mark">\*<\/span><\/span>/);
+});
+
+test("timeline, pricing and terms statuses do not label missing values as verified", async () => {
+  const { timelineStatus, commercialStatus, termsStatus } = await import("../../src/lib/intake/status");
+  const { missingIntakeFields, optionalMissingIntakeFields } = await import("../../src/lib/intake/validate");
+  assert.equal(timelineStatus(""), "Not provided");
+  assert.equal(timelineStatus("TBD"), "To be confirmed");
+  assert.equal(timelineStatus("4 weeks"), "Confirmed");
+  assert.equal(commercialStatus({ kind: "tbd", currency: "USD" }), "To be confirmed");
+  assert.equal(commercialStatus({ kind: "fixed", currency: "USD" }), "Confirmed");
+  assert.equal(termsStatus([]), "Not provided");
+  assert.deepEqual(missingIntakeFields({ company_name: "Acme", estimated_pricing: "" }).includes("estimated_pricing"), false);
+  assert.equal(optionalMissingIntakeFields({ estimated_pricing: "" }).includes("estimated_pricing"), true);
+});
+
 test("invitation email cannot be redirected to a non-local Mailpit host", async () => {
   const previous = { enabled: process.env.EMAIL_ENABLED, provider: process.env.PHASE5_EMAIL_PROVIDER, from: process.env.EMAIL_FROM, url: process.env.MAILPIT_API_URL };
   Object.assign(process.env, { EMAIL_ENABLED: "true", PHASE5_EMAIL_PROVIDER: "mock", EMAIL_FROM: "Proposal Platform <proposal-platform@localhost>", MAILPIT_API_URL: "http://mailpit.example.test" });

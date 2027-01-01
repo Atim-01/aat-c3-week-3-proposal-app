@@ -20,6 +20,6 @@ export function candidatePresentation(state: string, baseRevision: number, curre
   const actionable = state === "pending" && !staleByRevision;
   const canDiscard = state === "pending";
   const label = staleByRevision ? `Stale · base revision ${baseRevision}; current revision ${currentRevision}` : state;
-  const explanation = staleByRevision ? "The draft changed after this candidate was generated. It cannot be accepted; compare it or explicitly discard it." : state === "stale" ? "Authorization, owner epoch, version, or generation context changed. This candidate cannot be accepted." : state === "accepted" ? "This candidate was accepted and is no longer actionable." : state === "discarded" ? "This candidate was discarded and is no longer actionable." : "";
+  const explanation = staleByRevision ? "This candidate is stale and cannot be accepted." : state === "stale" ? "This candidate cannot be accepted." : "";
   return { staleByRevision, actionable, canDiscard, label, explanation };
 }

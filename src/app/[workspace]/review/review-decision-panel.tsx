@@ -15,13 +15,13 @@ export function ReviewDecisionPanel(props: { orgId: string; proposalId: string; 
   const endpoint = `/api/organizations/${props.orgId}/review/${props.proposalId}/${props.versionId}`;
   async function decide(decision: "approved" | "changes_requested" | "rejected") {
     if (decision !== "approved" && reason.trim().length < 8) { setMessage("Enter a clear reason of at least eight characters."); return; }
-    if (!confirm(`Record ${decision.replaceAll("_", " ")} for this immutable version? This decision cannot be changed; a new version is required.`)) return;
+    if (!confirm(`Record ${decision.replaceAll("_", " ")} for this version? This decision cannot be changed.`)) return;
     setBusy(true);
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedHash: props.expectedHash, decision, reason, approvalNote: decision === "approved" ? approvalNote : "", requestKey: crypto.randomUUID() }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) { setMessage(data.error ?? "Decision was denied or the version is stale."); return; }
-      setMessage(`Recorded ${decision.replaceAll("_", " ")} against the exact frozen hash.`); router.refresh();
+      setMessage(`Recorded ${decision.replaceAll("_", " ")}.`); router.refresh();
     } finally { setBusy(false); }
   }
   async function reassign() {
@@ -35,7 +35,7 @@ export function ReviewDecisionPanel(props: { orgId: string; proposalId: string; 
     } finally { setBusy(false); }
   }
   return <section className="team-section"><h2>Independent review</h2>
-    {props.canDecide ? <><label>Reason for changes or rejection<textarea value={reason} maxLength={2000} onChange={(event) => setReason(event.target.value)} /></label><label>Approval note (optional)<textarea value={approvalNote} maxLength={1000} onChange={(event) => setApprovalNote(event.target.value)} /></label><div className="inline-actions"><button className="primary-button" type="button" disabled={busy} onClick={() => void decide("approved")}>Approve this version</button><button className="quiet-button" type="button" disabled={busy} onClick={() => void decide("changes_requested")}>Request changes</button><button className="quiet-button" type="button" disabled={busy} onClick={() => void decide("rejected")}>Reject</button></div></> : <p>This account cannot decide this version. Decisions require the current assigned independent active owner or manager.</p>}
+    {props.canDecide ? <><label>Reason for changes or rejection<textarea value={reason} maxLength={2000} onChange={(event) => setReason(event.target.value)} /></label><label>Approval note (optional)<textarea value={approvalNote} maxLength={1000} onChange={(event) => setApprovalNote(event.target.value)} /></label><div className="inline-actions"><button className="primary-button" type="button" disabled={busy} onClick={() => void decide("approved")}>Approve this version</button><button className="quiet-button" type="button" disabled={busy} onClick={() => void decide("changes_requested")}>Request changes</button><button className="quiet-button" type="button" disabled={busy} onClick={() => void decide("rejected")}>Reject</button></div></> : <p>This account cannot decide this version.</p>}
     {props.canReassign && props.reviewers.length > 0 && <div className="phase2-form"><h3>Reassign reviewer</h3><label>Eligible reviewer<select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{props.reviewers.map((reviewer) => <option value={reviewer.user_id} key={reviewer.user_id}>{reviewer.full_name} · {roleLabel(reviewer.role)}</option>)}</select></label><label>Reason<textarea value={reassignReason} maxLength={500} onChange={(event) => setReassignReason(event.target.value)} /></label><button className="quiet-button" type="button" disabled={busy} onClick={() => void reassign()}>Record reassignment</button></div>}
     <p className="form-hint" role="status">{message}</p>
   </section>;

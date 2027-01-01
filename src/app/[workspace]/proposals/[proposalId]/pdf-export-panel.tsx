@@ -36,7 +36,6 @@ export function PdfExportPanel(props: { orgId: string; proposalId: string; versi
   }
   return <section className="team-section" aria-labelledby="pdf-export-heading">
     <h2 id="pdf-export-heading">Approved PDF</h2>
-    <p>Only the current approved, hash-verified snapshot can be rendered. The PDF is stored privately and streamed after authorization checks.</p>
     <p><strong>Status:</strong> {result.status === "loading" ? "Checking…" : result.status}{result.errorCode ? ` · ${result.errorCode}` : ""}</p>
     {result.operationId && <p className="form-hint">Export reference: <code>{result.operationId}</code></p>}
     {result.artifact?.status === "ready" && result.artifact.id && <p><a className="primary-button link-button" href={`${endpoint}/${result.artifact.id}`}>Download approved PDF</a> <small>{(result.artifact.byteSize / 1024).toFixed(0)} KB</small></p>}

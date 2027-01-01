@@ -48,7 +48,7 @@ export function buildMissingInformationGaps(context: GenerationContext): Generat
 function canonicalSection(key: "timeline" | "investment" | "terms", context: GenerationContext) {
   const intake = context.intake as Record<string, unknown>;
   if (key === "timeline") { const proposed = String(intake.proposed_timeline ?? "").trim(); return { key, body: proposed ? `Proposed timeline (not confirmed): ${proposed}` : "Timeline not confirmed.", sourceRefs: ["intake:proposed_timeline"] }; }
-  if (key === "investment") return { key, body: formatCanonicalCommercial(context.commercial), sourceRefs: Object.keys(context.commercial).map((field) => `commercial:${field}`) };
+  if (key === "investment") return { key, body: formatCanonicalCommercial(context.commercial, String(intake.estimated_pricing ?? "")), sourceRefs: [...Object.keys(context.commercial).map((field) => `commercial:${field}`), "intake:estimated_pricing"] };
   return { key, body: "No approved organization terms are configured for this proposal. Confirm terms through the authorized human review process.", sourceRefs: [] };
 }
 

@@ -3,26 +3,33 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ProposalDocument } from "@/lib/db/database.types";
 import type { NarrativeSectionKey } from "@/lib/ai/schema";
 import { candidatePresentation, changedSectionBodies } from "@/lib/proposals/editor-state";
+import { termsStatus, timelineStatus } from "@/lib/intake/status";
+import { generationFailureMessage, generationProgressMessage, isGenerationBusy } from "@/lib/proposals/generation-progress";
 
 type Lease = { token: string; instanceId: string; fence: number; ownerEpoch: number; revision: number } | null;
 type Candidate = { id: string; kind: string; section_key: string | null; state: string; document: ProposalDocument; gaps: { field: string; kind: string; severity: string; message: string }[]; warnings: string[]; base_revision: number; created_at: string; model_id: string | null; input_tokens: number | null; output_tokens: number | null };
 type Operation = { id: string; kind: string; section_key: string | null; status: string; provider_mode: string; model_id: string | null; last_error_code: string | null; created_at: string; completed_at: string | null };
-const sectionLabels: Record<NarrativeSectionKey, string> = { executive_summary: "Executive summary", objectives: "Objectives", solution: "Solution", scope: "Scope", deliverables: "Deliverables", assumptions: "Assumptions", next_steps: "Next steps" };
+const sectionLabels: Record<string, string> = { executive_summary: "Executive summary", objectives: "Objectives", solution: "Solution", scope: "Scope", deliverables: "Deliverables", timeline: "Timeline", investment: "Investment", assumptions: "Assumptions", terms: "Terms", next_steps: "Next steps" };
 const order: NarrativeSectionKey[] = ["executive_summary", "objectives", "solution", "scope", "deliverables", "assumptions", "next_steps"];
+const navOrder = ["executive_summary", "objectives", "solution", "scope", "deliverables", "timeline", "investment", "assumptions", "terms", "next_steps"] as const;
+const canonicalKeys = new Set(["timeline", "investment", "terms"]);
 
-export function GenerationPanel(props: { orgId: string; proposalId: string; versionId: string; initialDocument: ProposalDocument; revision: number; lease: Lease; leaseActive: boolean; disabled: boolean; onRevision(revision: number): void; onUnsavedChange(value: boolean): void }) {
+export function GenerationPanel(props: { orgId: string; proposalId: string; versionId: string; initialDocument: ProposalDocument; revision: number; lease: Lease; leaseActive: boolean; disabled: boolean; files?: { id: string; original_name: string; state: string }[]; gaps?: { message: string }[]; intake?: Record<string, unknown>; commercial?: Record<string, unknown>; onRevision(revision: number): void; onUnsavedChange(value: boolean): void; onOpenIntake?: () => void }) {
   const endpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}`;
   const [document, setDocument] = useState<ProposalDocument>(props.initialDocument);
   const savedDocumentRef = useRef<ProposalDocument>(props.initialDocument);
   const [operations, setOperations] = useState<Operation[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [sectionKey, setSectionKey] = useState<NarrativeSectionKey>("executive_summary");
+  const [sectionKey, setSectionKey] = useState<string>("executive_summary");
   const [instruction, setInstruction] = useState("");
   const [status, setStatus] = useState("");
   const [dirtySections, setDirtySections] = useState<Record<string, string>>({});
   const dirtyRef = useRef<Record<string, string>>({});
   const savingRef = useRef(false);
   const lastRevision = useRef(props.revision);
+  const operationsRef = useRef<Operation[]>([]);
+  const generateLock = useRef(false);
+  const [generateStarting, setGenerateStarting] = useState(false);
   const [conflict, setConflict] = useState("");
   const notifyUnsaved = props.onUnsavedChange;
   useEffect(() => { lastRevision.current = props.revision; }, [props.revision]);
@@ -33,18 +40,28 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
   }, [props.initialDocument]);
 
   const load = useCallback(async () => {
-    const response = await fetch(`${endpoint}/generate`, { cache: "no-store" }).catch(() => null);
+    const requestHistory = () => fetch(`${endpoint}/generate`, { cache: "no-store" }).catch(() => null);
+    let response = await requestHistory();
+    if (response?.status === 401) {
+      await new Promise((resolve) => window.setTimeout(resolve, 250));
+      response = await requestHistory();
+    }
     if (!response) { setStatus("Connection unavailable. Current section text remains in this tab."); return; }
     if (response.status === 401 || response.status === 403 || response.status === 404) {
-      const empty = { schemaVersion: "proposal-v1" as const, sections: [] };
-      savedDocumentRef.current = empty; setDocument(empty); dirtyRef.current = {}; setDirtySections({}); notifyUnsaved(false); setStatus("Authorized proposal access ended. Confidential proposal text was cleared."); return;
+      const access = await fetch(endpoint, { cache: "no-store" }).catch(() => null);
+      if (access && (access.status === 401 || access.status === 403 || access.status === 404)) {
+        const empty = { schemaVersion: "proposal-v1" as const, sections: [] };
+        savedDocumentRef.current = empty; setDocument(empty); dirtyRef.current = {}; setDirtySections({}); notifyUnsaved(false); setStatus("Authorized proposal access ended. Confidential proposal text was cleared."); return;
+      }
+      setStatus(access?.ok ? "Generation history could not be loaded. Saved proposal text remains available. Retry in a moment." : "Generation history could not be confirmed. Saved proposal text remains in this tab.");
+      return;
     }
     if (!response.ok) { setStatus("Generation history is temporarily unavailable."); return; }
     const data = await response.json().catch(() => null);
-    if (data && Array.isArray(data.operations) && Array.isArray(data.candidates)) { setOperations(data.operations); setCandidates(data.candidates); }
+    if (data && Array.isArray(data.operations) && Array.isArray(data.candidates)) { operationsRef.current = data.operations; setOperations(data.operations); setCandidates(data.candidates); }
   }, [endpoint, notifyUnsaved]);
 
-  useEffect(() => { const initial = window.setTimeout(() => void load(), 0); const timer = window.setInterval(() => { if (operations.some((item) => item.status === "queued" || item.status === "running")) void load(); }, 1500); return () => { window.clearTimeout(initial); window.clearInterval(timer); }; }, [load, operations]);
+  useEffect(() => { const initial = window.setTimeout(() => void load(), 0); const timer = window.setInterval(() => { if (operationsRef.current.some((item) => isGenerationBusy(item.status))) void load(); }, 1500); return () => { window.clearTimeout(initial); window.clearInterval(timer); }; }, [load]);
 
   const editSection = (key: NarrativeSectionKey, body: string) => {
     setDocument((current) => {
@@ -63,7 +80,7 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
     if (!Object.keys(changedSnapshot).length) {
       dirtyRef.current = {}; setDirtySections({}); notifyUnsaved(false); setStatus("Section text matches the last confirmed save. No revision was created."); return;
     }
-    savingRef.current = true; setStatus("Saving proposal sections with the current edit lease and revision…");
+    savingRef.current = true; setStatus("Saving proposal sections…");
     try {
       for (const key of order) {
         if (!(key in changedSnapshot)) continue;
@@ -109,11 +126,16 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
 
   async function generate(kind: "generate_full" | "regenerate_section") {
     const lease = props.lease;
-    if (!lease || !props.leaseActive || props.disabled || Object.keys(dirtyRef.current).length) { setStatus("Save all pending edits and verify the current lease before generation."); return; }
-    const response = await fetch(`${endpoint}/generate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, instanceId: lease.instanceId, token: lease.token, fence: lease.fence, ownerEpoch: lease.ownerEpoch, expectedRevision: props.revision, requestKey: crypto.randomUUID(), kind, sectionKey: kind === "regenerate_section" ? sectionKey : undefined, editorialInstruction: instruction }) }).catch(() => null);
-    const data = await response?.json().catch(() => ({}));
-    if (!response?.ok) { setStatus(data?.error ?? "Generation could not be queued. No proposal content was changed."); return; }
-    setInstruction(""); setStatus(`Generation queued (${data.provider}; operation ${String(data.operationId).slice(0, 8)}). Review the separate candidate before accepting.`); await load();
+    if (generateLock.current || generateStarting || operationsRef.current.some((operation) => isGenerationBusy(operation.status))) { setStatus("A generation operation is already running. Wait for it to finish before starting another."); return; }
+    if (!lease || !props.leaseActive || props.disabled || Object.keys(dirtyRef.current).length) { setStatus("Save all pending edits and confirm editing access before generation."); return; }
+    if (kind === "regenerate_section" && canonicalKeys.has(sectionKey)) { setStatus("Timeline, investment and terms come from confirmed intake details and cannot be regenerated. Edit them in intake."); return; }
+    generateLock.current = true; setGenerateStarting(true);
+    try {
+      const response = await fetch(`${endpoint}/generate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, instanceId: lease.instanceId, token: lease.token, fence: lease.fence, ownerEpoch: lease.ownerEpoch, expectedRevision: props.revision, requestKey: crypto.randomUUID(), kind, sectionKey: kind === "regenerate_section" ? sectionKey : undefined, editorialInstruction: instruction }) }).catch(() => null);
+      const data = await response?.json().catch(() => ({}));
+      if (!response?.ok) { setStatus(data?.error ?? "Generation could not be queued. No proposal content was changed."); return; }
+      setInstruction(""); setStatus(`${generationProgressMessage(String(data.status ?? "queued"))}. Review the separate candidate before accepting.`); await load();
+    } finally { generateLock.current = false; setGenerateStarting(false); }
   }
 
   async function accept(candidate: Candidate) {
@@ -134,30 +156,65 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
   }
 
   const currentSections = useMemo(() => new Map(document.sections.map((section) => [section.key, section.body])), [document]);
-  const busy = operations.some((operation) => ["queued", "running", "unknown"].includes(operation.status));
+  const busy = generateStarting || operations.some((operation) => isGenerationBusy(operation.status));
   const blocked = props.disabled || !props.leaseActive || !props.lease;
-  return <section className="team-section generation-panel" aria-labelledby="generation-title">
-    <h2 id="generation-title">Proposal sections and generation</h2>
-    <p>Mock generation is synthetic. Generation creates a separate candidate and never saves it into the draft automatically.</p>
-    <p className="form-hint" role="status" aria-live="polite">{status || "Ready. Save draft changes before generating or accepting a candidate."}</p>
-    {conflict && <div className="recovery-callout"><strong>Verification needed</strong><p>{conflict}</p><button type="button" className="quiet-button" onClick={() => void verifyAndRetry()}>Verify revision &amp; retry</button><button type="button" className="quiet-button" onClick={copyUnsaved}>Copy unsaved section text</button><pre>{conflict.startsWith("{") ? conflict : ""}</pre></div>}
-    <div className="inline-actions"><button type="button" className="primary-button" disabled={blocked || busy || Object.keys(dirtySections).length > 0} onClick={() => void generate("generate_full")}>Generate full proposal</button></div>
-    <label>Regenerate section<select value={sectionKey} onChange={(event) => setSectionKey(event.target.value as NarrativeSectionKey)}>{order.map((key) => <option value={key} key={key}>{sectionLabels[key]}</option>)}</select></label>
-    <label>Optional editorial instruction<textarea rows={2} maxLength={2000} value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Describe a tone or emphasis. This text is treated as untrusted editorial input." /></label>
-    <button type="button" className="quiet-button" disabled={blocked || busy || Object.keys(dirtySections).length > 0} onClick={() => void generate("regenerate_section")}>Regenerate selected section</button>
-
-    <h3>Draft sections</h3>
-    {order.map((key) => <div className="generation-section" key={key}><label htmlFor={`generation-section-${key}`}>{sectionLabels[key]}</label><textarea id={`generation-section-${key}`} rows={4} maxLength={8000} disabled={blocked} value={dirtySections[key] ?? currentSections.get(key) ?? ""} onChange={(event) => editSection(key, event.target.value)} /><small>{dirtySections[key] !== undefined ? "Unsaved section edit" : currentSections.has(key) ? "Saved narrative" : "Not generated"}</small></div>)}
-
-    <h3>Generation activity</h3>
-    {operations.length ? operations.slice(0, 8).map((operation) => <div className="file-row" key={operation.id}><strong>{operation.kind === "generate_full" ? "Full proposal" : `Section: ${operation.section_key}`}</strong><small>{operation.status} · {operation.provider_mode}{operation.model_id ? ` · ${operation.model_id}` : ""} · ref {operation.id.slice(0, 8)}</small>{operation.last_error_code && <small>Recovery code: {operation.last_error_code}</small>}</div>) : <p className="empty-state">No generation operations yet.</p>}
-    <h3>Candidate review</h3>
-    {candidates.length ? candidates.slice(0, 5).map((candidate) => { const presentation = candidatePresentation(candidate.state, candidate.base_revision, props.revision); return <article className="candidate-card" key={candidate.id}><header><strong>{candidate.kind === "generate_full" ? "Full proposal candidate" : `Candidate: ${candidate.section_key}`}</strong><small>{presentation.label} · ref {candidate.id.slice(0, 8)}</small></header>
-      {candidate.document.sections.map((section) => <div className="candidate-section" key={section.key}><strong>{sectionLabels[section.key as NarrativeSectionKey] ?? section.key}</strong><p><span className="form-hint">Current saved content:</span><br />{currentSections.get(section.key) || "(empty)"}</p><p><span className="form-hint">Candidate:</span><br />{section.body}</p><small>Sources: {section.sourceRefs.join(", ") || "none"}</small></div>)}
-      {candidate.gaps.length > 0 && <div><strong>Information gaps</strong><ul>{candidate.gaps.map((gap, index) => <li key={`${gap.field}-${index}`}>{gap.message}</li>)}</ul></div>}{candidate.warnings.length > 0 && <div><strong>Warnings</strong><ul>{candidate.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div>}
-      {candidate.model_id === "mock-proposal-v1" && <small>Mock provider output and usage are synthetic, not a real Claude result or charge.</small>}
-      {presentation.explanation && <p className="form-hint" role="status">{presentation.explanation}</p>}
-      {(presentation.actionable || presentation.canDiscard) && <div className="inline-actions">{presentation.actionable && <button type="button" className="primary-button" disabled={blocked || Object.keys(dirtySections).length > 0} aria-disabled={blocked || Object.keys(dirtySections).length > 0} onClick={() => void accept(candidate)}>Accept candidate</button>}{presentation.canDiscard && <button type="button" className="quiet-button" onClick={() => void discard(candidate)}>Discard candidate</button>}</div>}
-    </article>; }) : <p className="empty-state">No candidates are waiting for review.</p>}
+  const selectedCanonical = canonicalKeys.has(sectionKey);
+  const selectedBody = dirtySections[sectionKey] ?? currentSections.get(sectionKey) ?? "";
+  const sectionStatus = (key: string) => {
+    if (key === "timeline") return timelineStatus(String(props.intake?.proposed_timeline ?? currentSections.get("timeline") ?? ""));
+    if (key === "investment") return timelineStatus(String(props.intake?.estimated_pricing ?? ""));
+    if (key === "terms") return termsStatus(document.sections);
+    return currentSections.get(key) ? "Ready" : "Empty";
+  };
+  const pendingCandidate = candidates.find((candidate) => candidate.state === "pending" || candidate.state === "stale");
+  return <section className="editor-workspace" aria-labelledby="generation-title">
+    <h2 id="generation-title" className="sr-only">Proposal editor</h2>
+    {status ? <p className="form-hint" role="status" aria-live="polite">{status}</p> : null}
+    {conflict && <div className="recovery-callout"><strong>Verification needed</strong><p>{conflict}</p><button type="button" className="quiet-button" onClick={() => void verifyAndRetry()}>Verify revision and retry</button><button type="button" className="quiet-button" onClick={copyUnsaved}>Copy unsaved section text</button><pre>{conflict.startsWith("{") ? conflict : ""}</pre></div>}
+    {busy && <p className="status-banner" role="status">{generationProgressMessage(operations.find((operation) => isGenerationBusy(operation.status))?.status)}</p>}
+    {operations[0]?.status === "failed" && <p className="status-banner is-error">{generationFailureMessage(operations[0])}</p>}
+    <div className="editor-columns">
+      <nav className="editor-nav" aria-label="Proposal sections">
+        <strong>Proposal sections</strong>
+        <label className="mobile-section-select">Section<select value={sectionKey} onChange={(event) => setSectionKey(event.target.value)}>{navOrder.map((key) => <option key={key} value={key}>{sectionLabels[key]}</option>)}</select></label>
+        <div className="editor-nav-list">{navOrder.map((key) => <button key={key} type="button" className={sectionKey === key ? "is-active" : ""} onClick={() => setSectionKey(key)}><span>{sectionLabels[key]}</span><span className={canonicalKeys.has(key) && sectionStatus(key) !== "Confirmed" ? "is-neutral-status" : ""}>{sectionStatus(key)}</span></button>)}</div>
+      </nav>
+      <div className="editor-main">
+        <div className="editor-main-head">
+          <div><p className="form-hint">{selectedCanonical ? `${sectionStatus(sectionKey)} intake section` : "Editable narrative"}</p><h2>{sectionLabels[sectionKey]}</h2></div>
+          <div className="inline-actions">
+            <button type="button" className="quiet-button" disabled={blocked || busy || Object.keys(dirtySections).length > 0} onClick={() => void generate("generate_full")}>Generate full proposal</button>
+            <button type="button" className="primary-button" disabled={blocked || busy || selectedCanonical || Object.keys(dirtySections).length > 0} onClick={() => void generate("regenerate_section")}>Regenerate section</button>
+          </div>
+        </div>
+        <label>Optional writing guidance<textarea rows={2} maxLength={2000} value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Describe the tone or improvements you would like." /></label>
+        {pendingCandidate ? <CandidateReview candidate={pendingCandidate} revision={props.revision} sectionKey={sectionKey} currentSections={currentSections} blocked={blocked} dirty={Object.keys(dirtySections).length > 0} onAccept={() => void accept(pendingCandidate)} onDiscard={() => void discard(pendingCandidate)} /> : null}
+        {selectedCanonical ? <div className="canonical-panel"><p><button type="button" className="text-action is-primary" onClick={props.onOpenIntake}>Edit in intake →</button></p><pre>{selectedBody || "Complete intake to fill this section."}</pre></div> : <label className="generation-section">{sectionLabels[sectionKey]}<textarea rows={12} maxLength={8000} disabled={blocked} value={selectedBody} onChange={(event) => editSection(sectionKey as NarrativeSectionKey, event.target.value)} /><small>{dirtySections[sectionKey] !== undefined ? "Unsaved section edit" : currentSections.has(sectionKey) ? "Saved narrative" : "Not generated"}</small></label>}
+      </div>
+      <aside className="editor-context">
+        <div className="context-block">
+          <strong>Sources and gaps</strong>
+          {(props.files ?? []).length ? (props.files ?? []).map((file) => <div className="file-row" key={file.id}><strong>{file.original_name}</strong><small>{file.state === "ready" ? "Ready supporting document" : file.state}</small></div>) : <p className="empty-state">No supporting documents.</p>}
+        </div>
+        <div className="context-block">
+          {(pendingCandidate?.gaps ?? props.gaps ?? []).length ? <div className="status-banner is-warn"><strong>Information gaps</strong><ul>{(pendingCandidate?.gaps ?? props.gaps ?? []).map((gap, index) => <li key={index}>{gap.message}</li>)}</ul></div> : null}
+        </div>
+        <div className="context-block">
+          <strong>Generation activity</strong>
+          {operations.length ? operations.slice(0, 6).map((operation) => <div className="file-row" key={operation.id}><strong>{operation.kind === "generate_full" ? "Full proposal" : `Section: ${sectionLabels[operation.section_key ?? ""] ?? operation.section_key}`}</strong><small>{operation.status} · {operation.provider_mode === "mock" ? "Mock preview" : operation.provider_mode}</small></div>) : <p className="empty-state">No generation activity yet.</p>}
+        </div>
+      </aside>
+    </div>
   </section>;
+}
+
+function CandidateReview(props: { candidate: Candidate; revision: number; sectionKey: string; currentSections: Map<string, string>; blocked: boolean; dirty: boolean; onAccept: () => void; onDiscard: () => void }) {
+  const presentation = candidatePresentation(props.candidate.state, props.candidate.base_revision, props.revision);
+  return <article className="candidate-card"><header><strong>{props.candidate.kind === "generate_full" ? "Full proposal candidate" : `Candidate: ${sectionLabels[props.candidate.section_key ?? ""] ?? props.candidate.section_key}`}</strong><small>{presentation.label}</small></header>
+    {props.candidate.document.sections.filter((section) => props.candidate.kind === "generate_full" || section.key === props.candidate.section_key || section.key === props.sectionKey).map((section) => <div className="candidate-section" key={section.key}><strong>{sectionLabels[section.key] ?? section.key}</strong><p><span className="form-hint">Current saved content:</span><br />{props.currentSections.get(section.key) || "(empty)"}</p><p><span className="form-hint">Candidate:</span><br />{section.body}</p></div>)}
+    {props.candidate.gaps.length > 0 && <div><strong>Information gaps</strong><ul>{props.candidate.gaps.map((gap, index) => <li key={`${gap.field}-${index}`}>{gap.message}</li>)}</ul></div>}
+    {props.candidate.model_id === "mock-proposal-v1" && <small>Mock preview</small>}
+    {presentation.explanation && <p className="form-hint">{presentation.explanation}</p>}
+    <div className="inline-actions">{presentation.actionable && <button type="button" className="primary-button" disabled={props.blocked || props.dirty} onClick={props.onAccept}>Accept candidate</button>}{presentation.canDiscard && <button type="button" className="quiet-button" onClick={props.onDiscard}>Discard candidate</button>}</div>
+  </article>;
 }

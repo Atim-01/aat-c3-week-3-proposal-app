@@ -1,6 +1,6 @@
 # Implementation progress
 
-Owner: Atim Edubio · Working branch: `main` · Provider in local/test: mock · Updated: 2026-12-30 · Phase 0–2 complete; Phase 3 locally implemented, with hosted and real-provider gates pending
+Owner: Atim Edubio · Working branch: `main` · Provider in local/test: mock · Updated: 2027-01-01 · Phase 0–2 complete; Phase 3 locally implemented, with hosted and real-provider gates pending
 
 ## Plan mapped to the specifications
 
@@ -761,3 +761,87 @@ Register and reset-password already stored password and confirmation in separate
 | `npm.cmd run test:auth-ui` | Passed, 3/3 | Password strength and confirmation schema. |
 | `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
 | Full integration suite | Not run | Focused UI correction only. |
+
+## Clients and proposals UI reconciliation (2027-01-01)
+
+The Clients and Proposals screens now follow the approved interactive prototype layout while keeping the existing authorized backend. Clients use a searchable Active/Archived table with Add/Edit modals, archive confirmation and New proposal. Proposals use a table with owner/reviewer, reference, version, status and role-specific views. New drafts open from a Manual entry or Import client requirements dialog. Drafts use a five-step intake wizard, CSV preview/mapping with no AI, and a tabbed workspace with a three-column editor. Review, delivery and history sit in their own tabs. Purple brand, 15–16px body type and the authentication background were retained. Prototype phone numbers, notes, verification badges, include-in-AI toggles, extracted-text preview, version compare and manager draft reassignment were not invented.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| `npm.cmd run test:intake-csv` | Passed, 6/6 | Google Forms CSV mapping, quoted/multiline values, unknown headers, invalid dates/currency, TBD unverified amounts, shared validation, zero AI provider use. Mock only. |
+| `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
+| `npm.cmd run lint` | Passed | ESLint after dialog and candidate-review fixes. |
+| Sales Rep browser smoke | Passed | Local `http://127.0.0.1:3002` synthetic workspace: clients table, Add client modal, proposals table, New proposal import mapping, intake wizard, editor tabs. |
+| Sales Manager browser smoke | Passed | Team/My/Assigned reviews views, team draft listed as View draft, assigned reviews empty, manager cannot edit or submit another owner's draft. |
+| Full integration suite | Not run | Focused UI reconciliation only. |
+| Live Claude / delivery | Not run | AI and proposal delivery remained in mock mode. No credentials were read. |
+
+## Clients and proposal workspace stabilization (2027-01-01)
+
+Focused correction of the redesigned Clients and proposal workspace. CSV autofill, Google Forms and other external import work stayed paused. The Add/Edit client typing failure came from `AppDialog` re-running its focus trap whenever the parent passed a new `onClose` function, which moved focus to Close on each keystroke. The dialog now keeps the close handler in a ref and focuses the first enabled field. Archived clients can be restored in place through `restore_client`, with the same tenant and role checks as archive. Generation history no longer treats a transient 401/404 as lost proposal access unless the proposal itself is also denied. Submission readiness distinguishes a failed load from an empty reviewer list. Concurrent auth refresh is retried once. Draft editing now shows read-only, start editing, unsaved, saved and stop-editing states. Save & continue persists before changing intake steps. Timeline, investment and terms use Not provided / To be confirmed / Confirmed. Optional pricing notes are not treated as blockers.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Add/Edit client typing | Passed | Local Phase 5 mock app. Continuous typing, spaces and preserved values after an invalid email. Focus stayed in the field. |
+| Archive and restore | Passed | Synthetic Northwind client archived and restored as the same record. `CLIENT_ARCHIVED` and `CLIENT_RESTORED` were written. |
+| Meridian Foods restore | Blocked | The logistics demo client remains archived. Authorized logistics credentials were not available in this local workspace, and the owner password was not reset. |
+| Owner draft open, edit, save, refresh | Passed | Sales owner opened the smoke draft, started editing, saved intake through Save & continue, refreshed, and the saved needs summary and four-week timeline remained. |
+| Eligible reviewers | Passed | Review listed the active Sales Manager and Organization Owner. |
+| Unauthorized actions | Passed | Manager could view the sales draft but could not acquire an edit lease. Cross-tenant proposal and restore requests returned 404. |
+| `npm.cmd run test:ui-corrections` | Passed, 7/7 | Dialog restore markup, inline required marks, status helpers. |
+| `npm.cmd run test:phase3:unit` | Passed, 14/14 | Mock generation and commercial presentation. Mock only. |
+| `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
+| `npm.cmd run lint` | Passed | After moving the dialog close-handler ref update into an effect. |
+| Full integration suite | Not run | Focused stabilization only. |
+| Live Claude | Not run | Phase 5 local launcher kept `AI_PROVIDER=mock`. |
+
+## More actions dropdown and shorter copy (2027-01-01)
+
+The proposal workspace More actions control is a simple dropdown instead of a modal. Reassign owner still opens its existing dialog, and Archive proposal still asks for confirmation. Repeated explanatory copy was shortened or removed across the workspace, intake, editor, review, delivery, directory and operations screens. Errors, blockers and required confirmations remain.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| More actions dropdown | Passed | Local Phase 5 mock app. Desktop and 390px: opens as a menu, Escape and outside click close it, Archive proposal remains available. |
+| Shorter workspace copy | Passed | Intake, editor, review, delivery, history, overview, proposals, clients, new proposal, approvals and operations no longer show the previous helper paragraphs. |
+| `npm.cmd run test:ui-corrections` | Passed, 7/7 | Existing UI correction checks. |
+| `npm.cmd run test:phase3:unit` | Passed, 14/14 | Mock generation and stale-candidate presentation. Mock only. |
+| `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
+| `npm.cmd run lint` | Passed | After dropdown and copy edits. |
+| Full integration suite | Not run | Focused UI correction only. |
+| Live Claude | Not run | Phase 5 local launcher kept `AI_PROVIDER=mock`. |
+
+## Intake supporting-material mark and timeline/pricing fields (2027-01-01)
+
+Supporting material was marked complete whenever every uploaded file was ready, including when no files existed. The step now completes only after at least one ready file is present. Timeline and pricing now show Proposed Timeline, Estimated Pricing, and Currency only.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Empty supporting material | Passed | Local Phase 5 mock app. Step 4 had no checkmark with no files. |
+| Timeline and pricing fields | Passed | Proposed Timeline, Estimated Pricing, and Currency saved and remained after reload. |
+| `npm.cmd run test:ui-corrections` | Passed, 7/7 | Existing UI correction checks. |
+| `npm.cmd run test:phase3:unit` | Passed, 14/14 | Mock generation. Mock only. |
+| `npm.cmd run test:phase4:unit` | Passed, 6/6 | Canonical PDF investment rendering. |
+| `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
+| `npm.cmd run lint` | Passed | After intake field changes. |
+| Full integration suite | Not run | Focused intake correction only. |
+| Live Claude | Not run | Phase 5 local launcher kept `AI_PROVIDER=mock`. |
+
+## Intake step validation and generate experience (2027-01-01)
+
+Intake now validates each step before continue, shows required-field asterisks and field-level errors, preserves entered values, blocks skipping incomplete steps, and shows green ticks only after a step is validated and saved. Timeline and pricing are required on step 3. Supporting documents remain optional, with Continue without documents. The final step is Generate proposal, with truthful operation-state progress, duplicate-request protection, refresh recovery, and an explicit View proposal in editor action. Candidates are not auto-accepted.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Required-field errors and blocked skip | Passed | Local Phase 5 mock app. Empty step 1–3 fields showed inline errors. Later step tabs stayed disabled until earlier steps were saved. |
+| Optional contact fields | Passed | Client name, email and call date were not required. |
+| Persistence and revalidation | Passed | Saved intake remained after back navigation and reload. Clearing a required earlier field removed later ticks and blocked forward navigation. |
+| Continue without documents | Passed | Step 4 stayed optional. Generate proposal stayed locked until Continue without documents. |
+| Generation loading and success | Passed | Mock generation showed Preparing your client requirements, then Your proposal is ready for review! Duplicate Generate was disabled while running. |
+| Refresh recovery | Passed | Reloading the successful proposal restored the ready-for-review step and pending candidate. |
+| Editor transition | Passed | View proposal in editor opened the pending candidate. Saved sections stayed empty. Accept candidate and Discard candidate remained explicit. |
+| Generation request failure | Passed | A failed generate request showed Generation could not be completed and kept saved intake. Provider reject fixture was not enabled on the running server. |
+| `node --conditions=react-server --import tsx --test tests/unit/intake-steps.test.ts tests/unit/ui-corrections.test.ts tests/unit/phase3-generation.test.ts` | Passed, 26/26 | Intake steps, UI corrections, mock generation. Mock only. |
+| `npm.cmd run typecheck` | Passed | `tsc --noEmit`. |
+| `npm.cmd run lint` | Passed | After intake and generation UI changes. |
+| Full integration suite | Not run | Focused intake/generation UX only. |
+| Live Claude | Not run | Phase 5 local launcher kept `AI_PROVIDER=mock`. |

@@ -77,20 +77,19 @@ export function DeliveryPanel(props: { orgId: string; proposalId: string; versio
   const pending = latest?.status === "queued" || latest?.status === "sending";
   return <section className="team-section" aria-labelledby="delivery-heading">
     <h2 id="delivery-heading">Release and delivery</h2>
-    <p>Delivery is separate from PDF export. The approval snapshot and private PDF stay fixed to this version.</p>
     <p><strong>Proposal:</strong> {preview?.proposalStatus ?? "Checking…"}{preview && !preview.current ? " · this version is no longer current" : ""}</p>
     {latest && <p><strong>Latest operation:</strong> {latest.channel} · {latest.status}{latest.synthetic ? " · synthetic provider" : ""}{latest.errorCode ? ` · ${latest.errorCode}` : ""}</p>}
     {latest?.operationId && <p className="form-hint">Reference <code>{latest.operationId}</code></p>}
 
     {preview?.emailAvailable && preview.current && preview.proposalStatus === "approved" && <div className="delivery-message-preview">
       <h3>Frozen email snapshot</h3><p><strong>Recipient:</strong> {preview.recipientEmail}</p><p><strong>Subject:</strong> {preview.subject}</p><pre className="frozen-body">{preview.body}</pre>
-      <p className="form-hint">Local testing uses a synthetic provider that records an acceptance without contacting email services. It is not a real delivery.</p>
+      <p className="form-hint">Local synthetic delivery. No email is sent.</p>
       <button type="button" className="primary-button" disabled={busy || pending || !preview.artifact?.id} onClick={() => void submit(endpoint, { versionId: props.versionId, artifactId: preview.artifact?.id, requestKey: crypto.randomUUID(), confirmed: true })}>{busy ? "Queueing…" : "Run local synthetic delivery"}</button>
     </div>}
 
     {preview?.current && preview.proposalStatus === "approved" && <details className="delivery-record-form">
       <summary>Record an independently completed delivery</summary>
-      <p className="form-hint">This records a delivery already completed outside the application. It does not send anything.</p>
+      <p className="form-hint">Records a delivery completed outside the app.</p>
       <label>Method<select value={method} onChange={(event) => setMethod(event.target.value)}><option value="existing_email">Existing email</option><option value="secure_portal">Secure portal</option><option value="in_person">In person</option><option value="paper">Paper</option><option value="other">Other</option></select></label>
       <label>Reported date and time<input type="datetime-local" value={reportedAt} onChange={(event) => setReportedAt(event.target.value)} /></label>
       <label>Reason<textarea required minLength={8} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
@@ -101,7 +100,7 @@ export function DeliveryPanel(props: { orgId: string; proposalId: string; versio
 
     {latest?.status === "unknown" && props.canResolve && <details className="delivery-record-form">
       <summary>Resolve an uncertain provider outcome</summary>
-      <p className="form-hint">Do not retry an uncertain send automatically. Check the provider’s own records first, then record evidence.</p>
+      <p className="form-hint">Check provider records before resolving.</p>
       <label>Resolution<select value={resolution} onChange={(event) => setResolution(event.target.value as "accepted" | "no_effect")}><option value="no_effect">Provider confirms no send occurred</option><option value="accepted">Provider confirms acceptance</option></select></label>
       {resolution === "accepted" && <label>Provider message reference<input required maxLength={140} value={providerMessageId} onChange={(event) => setProviderMessageId(event.target.value)} /></label>}
       <label>Evidence and reason<textarea required minLength={20} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /></label>

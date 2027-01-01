@@ -3,11 +3,14 @@ import { privateJson } from "@/lib/supabase/response";
 import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
 
 const clientInput = z.object({ companyName: z.string().trim().min(2).max(160), contactName: z.string().trim().min(1).max(120), contactEmail: z.union([z.literal(""), z.string().trim().email().max(320)]), industry: z.string().trim().max(120).default("") }).strict();
-export async function GET(_request: Request, { params }: { params: Promise<{ orgId: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = await params; const context = await verifiedWorkspace(orgId); if ("error" in context) return context.error;
-  const { data, error } = await context.supabase.from("clients").select("id,company_name,contact_name,contact_email,industry,created_by,created_at,archived_at").eq("org_id", orgId).is("archived_at", null).order("company_name");
+  const view = new URL(request.url).searchParams.get("view") === "archived" ? "archived" : "active";
+  let query = context.supabase.from("clients").select("id,company_name,contact_name,contact_email,industry,created_by,created_at,archived_at").eq("org_id", orgId);
+  query = view === "archived" ? query.not("archived_at", "is", null) : query.is("archived_at", null);
+  const { data, error } = await query.order("company_name");
   if (error) return privateJson({ error: "Clients could not be loaded." }, 500);
-  return privateJson({ clients: data ?? [], currentUserId: context.user.id, canManage: ["owner","admin","manager"].includes(context.member.role) });
+  return privateJson({ clients: data ?? [], currentUserId: context.user.id, canManage: ["owner","admin","manager"].includes(context.member.role), view });
 }
 export async function POST(request: Request, { params }: { params: Promise<{ orgId: string }> }) {
   if (!sameOrigin(request)) return privateJson({ error: "Request origin could not be verified." }, 403);

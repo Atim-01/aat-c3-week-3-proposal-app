@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { emptyIntake } from "../../src/lib/intake/fields";
+import { defaultCommercial } from "../../src/lib/intake/validate";
+import {
+  canOpenIntakeStep,
+  completedIntakeSteps,
+  firstInvalidIntakeStep,
+  intakeStepIsSavedAndValid,
+  validateIntakeStep,
+} from "../../src/lib/intake/steps";
+import {
+  generationProgressMessage,
+  intakeGenerationPhase,
+  isGenerationBusy,
+  shouldRecoverIntakeGeneration,
+} from "../../src/lib/proposals/generation-progress";
+
+const completeIntake = {
+  ...emptyIntake(),
+  company_name: "Northwind",
+  client_needs_summary: "Reduce manual intake.",
+  project_scope: "Document the current workflow.",
+  goals_and_objectives: "Cut handling time.",
+  recommended_services: "Workflow assessment.",
+  proposed_timeline: "4 weeks",
+  estimated_pricing: "USD 4,250",
+};
+
+test("each intake step requires only its own required fields and keeps optional contact details optional", () => {
+  const intake = emptyIntake();
+  assert.deepEqual(validateIntakeStep(1, intake, defaultCommercial()).map((issue) => issue.field).sort(), ["client_needs_summary", "company_name"]);
+  assert.equal(validateIntakeStep(1, { ...intake, company_name: "Acme", client_needs_summary: "Need a portal." }, defaultCommercial()).length, 0);
+  assert.ok(validateIntakeStep(1, { ...completeIntake, client_email: "not-an-email" }, defaultCommercial()).some((issue) => issue.field === "client_email"));
+  assert.deepEqual(validateIntakeStep(2, completeIntake, defaultCommercial()).length, 0);
+  assert.ok(validateIntakeStep(2, { ...completeIntake, project_scope: "" }, defaultCommercial()).some((issue) => issue.field === "project_scope"));
+  assert.ok(validateIntakeStep(3, { ...completeIntake, proposed_timeline: "", estimated_pricing: "" }, defaultCommercial()).some((issue) => issue.field === "proposed_timeline"));
+  assert.ok(validateIntakeStep(3, { ...completeIntake, estimated_pricing: "" }, defaultCommercial()).some((issue) => issue.field === "estimated_pricing"));
+  assert.equal(validateIntakeStep(3, completeIntake, defaultCommercial()).length, 0);
+  assert.equal(validateIntakeStep(4, completeIntake, defaultCommercial(), []).length, 0);
+  assert.ok(validateIntakeStep(4, completeIntake, defaultCommercial(), [{ id: "file-1", state: "failed" }]).some((issue) => issue.field === "files"));
+  assert.equal(firstInvalidIntakeStep(completeIntake, defaultCommercial(), []), null);
+});
+
+test("navigation cannot skip incomplete steps and can return to earlier steps", () => {
+  const incomplete = completedIntakeSteps({
+    intake: emptyIntake(),
+    commercial: defaultCommercial(),
+    savedIntake: emptyIntake(),
+    savedCommercial: defaultCommercial(),
+    files: [],
+    supportingStepAcknowledged: false,
+  });
+  assert.deepEqual(incomplete, [false, false, false, false]);
+  assert.equal(canOpenIntakeStep(2, 1, incomplete), false);
+  assert.equal(canOpenIntakeStep(5, 1, incomplete), false);
+  assert.equal(canOpenIntakeStep(1, 3, incomplete), true);
+
+  const awaitingDocuments = completedIntakeSteps({
+    intake: completeIntake,
+    commercial: defaultCommercial(),
+    savedIntake: completeIntake,
+    savedCommercial: defaultCommercial(),
+    files: [],
+    supportingStepAcknowledged: false,
+  });
+  assert.deepEqual(awaitingDocuments, [true, true, true, false]);
+  assert.equal(canOpenIntakeStep(5, 4, awaitingDocuments), false);
+  assert.equal(canOpenIntakeStep(4, 3, awaitingDocuments), true);
+
+  const complete = completedIntakeSteps({
+    intake: completeIntake,
+    commercial: defaultCommercial(),
+    savedIntake: completeIntake,
+    savedCommercial: defaultCommercial(),
+    files: [],
+    supportingStepAcknowledged: true,
+  });
+  assert.deepEqual(complete, [true, true, true, true]);
+  assert.equal(canOpenIntakeStep(5, 4, complete), true);
+  assert.equal(canOpenIntakeStep(2, 4, complete), true);
+});
+
+test("completion ticks require saved validated values and drop when earlier information becomes invalid", () => {
+  const unsaved = { ...completeIntake, company_name: "Northwind Traders" };
+  assert.equal(intakeStepIsSavedAndValid({
+    step: 1,
+    intake: unsaved,
+    commercial: defaultCommercial(),
+    savedIntake: completeIntake,
+    savedCommercial: defaultCommercial(),
+    files: [],
+    supportingStepAcknowledged: true,
+  }), false);
+
+  const brokenEarlier = { ...completeIntake, company_name: "" };
+  const completed = completedIntakeSteps({
+    intake: brokenEarlier,
+    commercial: defaultCommercial(),
+    savedIntake: brokenEarlier,
+    savedCommercial: defaultCommercial(),
+    files: [],
+    supportingStepAcknowledged: true,
+  });
+  assert.deepEqual(completed, [false, false, false, false]);
+  assert.equal(canOpenIntakeStep(4, 1, completed), false);
+});
+
+test("generation progress uses real operation states without fabricated percentages", () => {
+  assert.equal(generationProgressMessage("queued"), "Preparing your client requirements");
+  assert.equal(generationProgressMessage("running"), "Generating your proposal");
+  assert.equal(generationProgressMessage("unknown"), "Confirming the generation result");
+  assert.equal(isGenerationBusy("queued"), true);
+  assert.equal(isGenerationBusy("succeeded"), false);
+  assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "running", last_error_code: null }], []), "loading");
+  assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "succeeded", last_error_code: null }], [{ id: "cand-1", kind: "generate_full", state: "pending" }]), "success");
+  assert.equal(intakeGenerationPhase([{ id: "op-1", kind: "generate_full", status: "failed", last_error_code: "provider_rejected" }], []), "failure");
+  assert.equal(shouldRecoverIntakeGeneration([{ id: "op-1", kind: "generate_full", status: "queued", last_error_code: null }], []), true);
+  assert.doesNotMatch(generationProgressMessage("running"), /%|percent/i);
+});
+
+test("intake wizard markup requires step validation and a focused generate experience", () => {
+  const wizard = readFileSync(new URL("../../src/app/[workspace]/proposals/[proposalId]/intake-wizard.tsx", import.meta.url), "utf8");
+  const editor = readFileSync(new URL("../../src/app/[workspace]/proposals/[proposalId]/editor.tsx", import.meta.url), "utf8");
+  assert.match(wizard, /5\. Generate proposal|INTAKE_STEP_LABELS/);
+  assert.match(wizard, /required-mark/);
+  assert.match(wizard, /Continue without documents/);
+  assert.match(wizard, /Your proposal is ready for review!/);
+  assert.match(wizard, /View proposal in editor/);
+  assert.match(wizard, /generation-spinner/);
+  assert.doesNotMatch(wizard, /Review & generate/);
+  assert.doesNotMatch(wizard, /readiness-grid/);
+  assert.match(editor, /generateProposal/);
+  assert.match(editor, /shouldRecoverIntakeGeneration/);
+  assert.match(editor, /firstInvalidIntakeStep/);
+});

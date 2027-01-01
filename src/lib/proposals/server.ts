@@ -24,9 +24,23 @@ export const commercialSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("range"), currency: z.string().regex(/^[A-Z]{3}$/), minimum_minor: z.string().regex(/^\d{1,14}$/), maximum_minor: z.string().regex(/^\d{1,14}$/) }).strict(),
 ]);
 
+async function confirmedUser(supabase: Awaited<ReturnType<typeof createClient>>) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { data: { user }, error } = await supabase.auth.getUser();
+    if (user?.email_confirmed_at) return user;
+    const detail = `${error?.code ?? ""} ${error?.message ?? ""}`;
+    if (attempt === 0 && /refresh|conflict|concurrent|session/i.test(detail)) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      continue;
+    }
+    return null;
+  }
+  return null;
+}
+
 export async function verifiedWorkspace(orgId: string) {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await confirmedUser(supabase);
   if (!user?.email_confirmed_at) return { error: privateJson({ error: "Sign in with a confirmed account to continue." }, 401) } as const;
   const { data: member } = await supabase.from("memberships").select("role,status").eq("org_id", orgId).eq("user_id", user.id).eq("status", "active").maybeSingle();
   if (!member) return { error: privateJson({ error: "Workspace access denied." }, 404) } as const;

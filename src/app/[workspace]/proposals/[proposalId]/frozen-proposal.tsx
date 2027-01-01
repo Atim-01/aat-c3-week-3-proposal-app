@@ -25,14 +25,19 @@ export function FrozenProposalView(props: { orgId: string; workspace: string; pr
     {Object.entries(facts).filter(([, value]) => value !== null && value !== "" && typeof value !== "boolean").map(([key, value]) => <p key={key}><strong>{key.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`).replaceAll("_", " ")}:</strong> {String(value)}</p>)}
     {order.map((key) => {
       const section = sections.find((item) => item.key === key);
-      if (key === "investment") return <article className="team-section" key={key}><h2>{labels[key]}</h2><pre className="frozen-commercial">{formatCanonicalCommercial(snapshot.commercial)}</pre></article>;
+      if (key === "investment") {
+        const commercial = record(snapshot.commercial);
+        const frozenInvestment = section?.body ?? "";
+        const body = commercial.kind === "fixed" || commercial.kind === "range" || !frozenInvestment.startsWith("Currency:") ? formatCanonicalCommercial(commercial) : frozenInvestment;
+        return <article className="team-section" key={key}><h2>{labels[key]}</h2><pre className="frozen-commercial">{body}</pre></article>;
+      }
       if (!section) return null;
       return <article className="team-section" key={key}><h2>{labels[key]}</h2><p className="frozen-body">{section.body}</p></article>;
     })}
   </section><aside className="draft-sidebar">
     {props.canExport && ["approved", "released"].includes(props.status) && <PdfExportPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} />}
     {props.canExport && ["approved", "released"].includes(props.status) && <DeliveryPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} canResolve={props.canResolveDelivery} />}
-    {props.ownerId === props.currentUserId && ["approved", "released", "changes_requested", "rejected"].includes(props.status) && <section className="team-section"><h2>Revision</h2><p>A new version carries forward proposal content and canonical commercial data. Uploaded sources require fresh verification. A new revision returns to independent approval.</p><RevisionButton orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} snapshotHash={props.snapshotHash} /></section>}
+    {props.ownerId === props.currentUserId && ["approved", "released", "changes_requested", "rejected"].includes(props.status) && <section className="team-section"><h2>Revision</h2><p>A new version carries forward proposal content and confirmed pricing. Uploaded sources require fresh verification. A new revision returns to independent approval.</p><RevisionButton orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} snapshotHash={props.snapshotHash} /></section>}
     {props.status === "in_review" && <section className="team-section"><h2>Review</h2><Link className="quiet-button" href={`/${props.workspace}/review/${props.proposalId}/${props.versionId}`}>Open review record</Link></section>}
     <section className="team-section"><h2>Version history</h2>{history.length ? history.map((item) => <div className="file-row" key={String(item.versionId)}><strong>Version {String(item.versionNo)}</strong><small>{String(item.status)} · revision {String(item.revision)}</small>{typeof item.snapshotHash === "string" && <small>SHA-256 {String(item.snapshotHash).slice(0, 16)}…</small>}</div>) : <p className="empty-state">No earlier submitted versions.</p>}</section>
   </aside></div>;

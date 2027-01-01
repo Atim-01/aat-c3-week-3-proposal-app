@@ -21,6 +21,7 @@
     "test:phase2:recovery": "node --test tests/unit/phase2-recovery.test.mjs",
     "test:auth-ui": "node --conditions=react-server --import tsx --test tests/unit/auth-ui-validation.test.ts",
     "test:ui-corrections": "node --conditions=react-server --import tsx --test tests/unit/ui-corrections.test.ts",
+    "test:intake-csv": "node --conditions=react-server --import tsx --test tests/unit/intake-csv.test.ts",
     "test:phase3:unit": "node --conditions=react-server --import tsx --test tests/unit/phase3-generation.test.ts",
     "test:phase4:unit": "node --conditions=react-server --import tsx --test tests/unit/phase4-pdf.test.ts",
     "test:phase5:unit": "node --conditions=react-server --import tsx --test tests/unit/phase5-delivery.test.ts",
@@ -39,6 +40,7 @@
     "inngest": "4.28.1",
     "mammoth": "1.13.1",
     "next": "16.5.2",
+    "papaparse": "5.5.2",
     "pdfjs-dist": "6.5.438",
     "pdfkit": "0.21.0",
     "react": "19.3.1",
@@ -49,6 +51,7 @@
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "22.19.3",
+    "@types/papaparse": "5.3.16",
     "@types/pdfkit": "0.13.9",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",

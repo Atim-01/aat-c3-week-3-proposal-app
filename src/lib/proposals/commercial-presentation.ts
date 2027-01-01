@@ -62,20 +62,23 @@ function fixedTotals(commercial: RecordValue) {
   return { subtotal, discount, taxable, tax, total: taxable + tax, taxBps };
 }
 
-export function formatCanonicalCommercial(value: unknown): string {
+export function formatCanonicalCommercial(value: unknown, estimatedPricing = ""): string {
   const commercial = record(value);
   const currency = typeof commercial?.currency === "string" && /^[A-Z]{3}$/.test(commercial.currency) ? commercial.currency : null;
-  if (!commercial || !currency) return "Canonical commercial details need review before they can be displayed.";
-  if (commercial.kind === "tbd") return `Pricing type: To be determined.\nCurrency: ${currency}\nNo amount has been verified.`;
+  if (!commercial || !currency) return "Confirmed pricing and commercial details need review before they can be displayed.";
+  if (commercial.kind === "tbd") {
+    const notes = estimatedPricing.trim();
+    return notes ? `Currency: ${currency}\nEstimated pricing: ${notes}` : `Pricing type: To be determined.\nCurrency: ${currency}\nNo amount has been verified.`;
+  }
   if (commercial.kind === "range") {
     const minimum = minorUnits(commercial.minimum_minor);
     const maximum = minorUnits(commercial.maximum_minor);
-    if (minimum === null || maximum === null || minimum > maximum) return "Canonical commercial range needs review before it can be displayed.";
+    if (minimum === null || maximum === null || minimum > maximum) return "Confirmed commercial range needs review before it can be displayed.";
     return `Pricing type: Verified range\nCurrency: ${currency}\nVerified proposal range: ${amount(currency, minimum)} to ${amount(currency, maximum)}\nTax treatment: not configured; confirm if applicable.`;
   }
-  if (commercial.kind !== "fixed") return "Canonical commercial details need review before they can be displayed.";
+  if (commercial.kind !== "fixed") return "Confirmed pricing and commercial details need review before they can be displayed.";
   const totals = fixedTotals(commercial);
-  if (!totals) return "Canonical fixed pricing needs review before it can be displayed.";
+  if (!totals) return "Confirmed fixed pricing needs review before it can be displayed.";
   const itemLabels = commercial.items as RecordValue[];
   const lines = itemLabels.map((item) => {
     const line = minorUnits(item.unit_price_minor)! * BigInt(item.quantity as number);
@@ -120,8 +123,6 @@ export function analyzePricingNotes(notes: string, commercialValue: unknown): Pr
     const minimum = minorUnits(commercial.minimum_minor);
     const maximum = minorUnits(commercial.maximum_minor);
     for (const noted of amounts) if (minimum === null || maximum === null || noted.currency !== commercial.currency || noted.minor < minimum || noted.minor > maximum) mismatches.push(`${amount(noted.currency, noted.minor)} falls outside the canonical range`);
-  } else if (commercial.kind === "tbd" && amounts.length) {
-    mismatches.push("pricing notes provide an amount while canonical pricing is still to be determined");
   }
   if (mismatches.length) gaps.push({ field: "estimated_pricing", kind: "conflict", severity: "needs_confirmation", message: `Pricing notes conflict with canonical commercial data: ${[...new Set(mismatches)].join("; ")}. Resolve the difference in the pricing controls before client use.`, sourceRefs: ["intake:estimated_pricing", "commercial:kind"] });
   if (taxMention && commercial.kind === "fixed" && commercial.tax_bps === 0) gaps.push({ field: "tax_treatment", kind: "missing", severity: "needs_confirmation", message: "Pricing notes mention tax, but tax treatment is not configured in the canonical commercial record. Confirm whether tax is excluded, included, or not applicable.", sourceRefs: ["intake:estimated_pricing", "commercial:tax_bps"] });

@@ -15,22 +15,21 @@ export function DeliveryPreferencesPanel(props: {
   const [body, setBody] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("Delivery preferences are not saved until you confirm them.");
-  const [loaded, setLoaded] = useState(false);
+  const [message, setMessage] = useState("");
   useEffect(() => {
     let active = true;
     void fetch(`${endpoint}?versionId=${encodeURIComponent(props.versionId)}`, { cache: "no-store" }).then(async (response) => {
       const data = await response.json().catch(() => null) as Preferences | null;
       if (!active || !response.ok || !data) return;
-      setMode(data.deliveryMode); setRecipient(data.recipientEmail ?? props.contactEmail); setSubject(data.subject ?? ""); setBody(data.body ?? ""); setConfirmed(data.emailConfirmed); setLoaded(true);
-      if (data.emailConfirmed) setMessage("The selected recipient and plain-text message are saved for this draft version. They will be frozen at submission.");
-    }).catch(() => { if (active) setMessage("Delivery preferences could not be loaded. No preferences were changed."); });
+      setMode(data.deliveryMode); setRecipient(data.recipientEmail ?? props.contactEmail); setSubject(data.subject ?? ""); setBody(data.body ?? ""); setConfirmed(data.emailConfirmed);
+      if (data.emailConfirmed) setMessage("Recipient and message saved.");
+    }).catch(() => { if (active) setMessage("Delivery preferences could not be loaded."); });
     return () => { active = false; };
   }, [endpoint, props.contactEmail, props.versionId]);
 
   async function save() {
-    if (!props.lease || !props.leaseActive || !props.canSave) { setMessage("Acquire the current edit lease, finish autosave, and verify the saved revision first."); return; }
-    setBusy(true); setMessage("Saving with the current lease and revision check…");
+    if (!props.lease || !props.leaseActive || !props.canSave) { setMessage("Start editing and wait for autosave before saving."); return; }
+    setBusy(true); setMessage("Saving…");
     try {
       const response = await fetch(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({
         versionId: props.versionId, clientInstanceId: props.lease.instanceId, token: props.lease.token, fence: props.lease.fence,
@@ -38,24 +37,28 @@ export function DeliveryPreferencesPanel(props: {
         subject, body, confirmed: mode === "email" && confirmed,
       }) }).catch(() => null);
       const data = await response?.json().catch(() => ({}));
-      if (!response?.ok || !Number.isInteger(data?.revision)) { setMessage(data?.error ?? "The save could not be verified. Reload preferences and check the draft revision."); return; }
-      props.onRevision(data.revision); setLoaded(true);
-      setMessage(data.changed ? "Delivery preferences saved as a new draft revision. Submission will freeze this exact message." : "No preference change was needed; the saved revision is unchanged.");
+      if (!response?.ok || !Number.isInteger(data?.revision)) { setMessage(data?.error ?? "Save could not be verified."); return; }
+      props.onRevision(data.revision);
+      setMessage(data.changed ? "Delivery preferences saved." : "No changes to save.");
     } finally { setBusy(false); }
   }
 
   return <section className="team-section" aria-labelledby="delivery-preferences-heading">
-    <h2 id="delivery-preferences-heading">Delivery preference for this version</h2>
-    <p>This is saved draft data. It does not send email. At submission, any confirmed recipient and message are frozen into the approval snapshot.</p>
-    <label>Delivery method<select disabled={!props.leaseActive || !props.canSave || busy} value={mode} onChange={(event) => setMode(event.target.value as "export_only" | "email")}><option value="export_only">Private PDF export only</option><option value="email">Email after approval</option></select></label>
+    <h2 id="delivery-preferences-heading">Delivery preference</h2>
+    <label className="delivery-method-label"><span>Delivery method</span>
+      <select disabled={!props.leaseActive || !props.canSave || busy} value={mode} onChange={(event) => setMode(event.target.value as "export_only" | "email")}>
+        <option value="export_only">Private PDF export only</option>
+        <option value="email">Email after approval</option>
+      </select>
+    </label>
     {mode === "email" && <>
       <label>Approved recipient<input disabled={!props.leaseActive || !props.canSave || busy} type="email" maxLength={320} value={recipient} onChange={(event) => setRecipient(event.target.value)} /></label>
-      <p className="form-hint">The recipient must match the contact email saved on this proposal: <strong>{props.contactEmail || "No saved contact email"}</strong></p>
+      <p className="form-hint">Must match {props.contactEmail || "the saved contact email"}</p>
       <label>Email subject<input disabled={!props.leaseActive || !props.canSave || busy} maxLength={180} value={subject} onChange={(event) => setSubject(event.target.value)} /></label>
       <label>Plain-text email body<textarea disabled={!props.leaseActive || !props.canSave || busy} rows={7} maxLength={12000} value={body} onChange={(event) => setBody(event.target.value)} /></label>
       <label className="check-label"><input disabled={!props.leaseActive || !props.canSave || busy} type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I confirmed this recipient and message are intended for the approved version.</label>
     </>}
     <button type="button" className="quiet-button" disabled={busy || !props.leaseActive || !props.lease || !props.canSave || (mode === "email" && !confirmed)} onClick={() => void save()}>{busy ? "Saving…" : "Save delivery preference"}</button>
-    <p className="form-hint" role="status">{message}{loaded ? " · loaded" : ""}</p>
+    {message ? <p className="form-hint" role="status">{message}</p> : null}
   </section>;
 }

@@ -92,6 +92,7 @@ export type Database = {
       create_client: { Args: { p_org_id: string; p_company_name: string; p_contact_name: string; p_contact_email: string; p_industry?: string }; Returns: string };
       update_client: { Args: { p_org_id: string; p_client_id: string; p_company_name: string; p_contact_name: string; p_contact_email: string; p_industry?: string }; Returns: undefined };
       archive_client: { Args: { p_org_id: string; p_client_id: string }; Returns: undefined };
+      restore_client: { Args: { p_org_id: string; p_client_id: string }; Returns: undefined };
       create_proposal: { Args: { p_org_id: string; p_client_id: string; p_title: string; p_intake: Record<string, unknown>; p_commercial: Record<string, unknown> }; Returns: { proposal_id: string; version_id: string }[] };
       acquire_draft_lease: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string; p_client_instance_id: string; p_token_hash_hex: string; p_takeover?: boolean }; Returns: { acquired: boolean; fence: number | null; owner_epoch: number; revision: number; expires_at: string | null; read_only_reason: string | null }[] };
       heartbeat_draft_lease: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string; p_client_instance_id: string; p_token_hash_hex: string; p_fence: number; p_owner_epoch: number; p_idle_seconds: number }; Returns: string };
