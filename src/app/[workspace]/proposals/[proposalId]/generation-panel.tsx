@@ -5,16 +5,17 @@ import type { NarrativeSectionKey } from "@/lib/ai/schema";
 import { candidatePresentation, changedSectionBodies } from "@/lib/proposals/editor-state";
 import { termsStatus, timelineStatus } from "@/lib/intake/status";
 import { generationFailureMessage, generationProgressMessage, isGenerationBusy } from "@/lib/proposals/generation-progress";
+import { editorSourcesPanel, type EvidenceSource, type SourceFile } from "@/lib/files/sources";
 
 type Lease = { token: string; instanceId: string; fence: number; ownerEpoch: number; revision: number } | null;
-type Candidate = { id: string; kind: string; section_key: string | null; state: string; document: ProposalDocument; gaps: { field: string; kind: string; severity: string; message: string }[]; warnings: string[]; base_revision: number; created_at: string; model_id: string | null; input_tokens: number | null; output_tokens: number | null };
+type Candidate = { id: string; kind: string; section_key: string | null; state: string; document: ProposalDocument; gaps: { field: string; kind: string; severity: string; message: string }[]; warnings: string[]; base_revision: number; created_at: string; model_id: string | null; input_tokens: number | null; output_tokens: number | null; evidence_sources?: EvidenceSource[] | null };
 type Operation = { id: string; kind: string; section_key: string | null; status: string; provider_mode: string; model_id: string | null; last_error_code: string | null; created_at: string; completed_at: string | null };
 const sectionLabels: Record<string, string> = { executive_summary: "Executive summary", objectives: "Objectives", solution: "Solution", scope: "Scope", deliverables: "Deliverables", timeline: "Timeline", investment: "Investment", assumptions: "Assumptions", terms: "Terms", next_steps: "Next steps" };
 const order: NarrativeSectionKey[] = ["executive_summary", "objectives", "solution", "scope", "deliverables", "assumptions", "next_steps"];
 const navOrder = ["executive_summary", "objectives", "solution", "scope", "deliverables", "timeline", "investment", "assumptions", "terms", "next_steps"] as const;
 const canonicalKeys = new Set(["timeline", "investment", "terms"]);
 
-export function GenerationPanel(props: { orgId: string; proposalId: string; versionId: string; initialDocument: ProposalDocument; revision: number; lease: Lease; leaseActive: boolean; disabled: boolean; files?: { id: string; original_name: string; state: string }[]; gaps?: { message: string }[]; intake?: Record<string, unknown>; commercial?: Record<string, unknown>; onRevision(revision: number): void; onUnsavedChange(value: boolean): void; onOpenIntake?: () => void }) {
+export function GenerationPanel(props: { orgId: string; proposalId: string; versionId: string; initialDocument: ProposalDocument; revision: number; lease: Lease; leaseActive: boolean; disabled: boolean; files?: SourceFile[]; gaps?: { message: string }[]; intake?: Record<string, unknown>; commercial?: Record<string, unknown>; onRevision(revision: number): void; onUnsavedChange(value: boolean): void; onOpenIntake?: () => void }) {
   const endpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}`;
   const [document, setDocument] = useState<ProposalDocument>(props.initialDocument);
   const savedDocumentRef = useRef<ProposalDocument>(props.initialDocument);
@@ -167,6 +168,7 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
     return currentSections.get(key) ? "Ready" : "Empty";
   };
   const pendingCandidate = candidates.find((candidate) => candidate.state === "pending" || candidate.state === "stale");
+  const sourceDocuments = editorSourcesPanel(props.files ?? [], candidates);
   return <section className="editor-workspace" aria-labelledby="generation-title">
     <h2 id="generation-title" className="sr-only">Proposal editor</h2>
     {status ? <p className="form-hint" role="status" aria-live="polite">{status}</p> : null}
@@ -194,7 +196,7 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
       <aside className="editor-context">
         <div className="context-block">
           <strong>Sources and gaps</strong>
-          {(props.files ?? []).length ? (props.files ?? []).map((file) => <div className="file-row" key={file.id}><strong>{file.original_name}</strong><small>{file.state === "ready" ? "Ready supporting document" : file.state}</small></div>) : <p className="empty-state">No supporting documents.</p>}
+          {sourceDocuments.length ? sourceDocuments.map((file) => <div className="file-row source-file-row" key={file.id}><strong>{file.name}</strong><small>Included supporting document</small></div>) : <p className="empty-state">No supporting documents included.</p>}
         </div>
         <div className="context-block">
           {(pendingCandidate?.gaps ?? props.gaps ?? []).length ? <div className="status-banner is-warn"><strong>Information gaps</strong><ul>{(pendingCandidate?.gaps ?? props.gaps ?? []).map((gap, index) => <li key={index}>{gap.message}</li>)}</ul></div> : null}

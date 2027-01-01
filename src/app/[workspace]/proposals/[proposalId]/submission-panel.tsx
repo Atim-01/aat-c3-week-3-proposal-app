@@ -67,7 +67,7 @@ export function SubmissionPanel(props: { orgId: string; proposalId: string; vers
     {readiness?.blockers.length ? <div className="recovery-callout"><strong>Resolve these blockers before submission</strong><ul>{readiness.blockers.map((item, index) => <li key={`${item.code}-${index}`}>{item.message}</li>)}</ul></div> : null}
     {readiness?.warnings.length ? <div className="recovery-callout"><strong>Review before freezing</strong><ul>{readiness.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div> : null}
     {props.pendingChanges && <p className="editor-message">Save intake and section edits before submission.</p>}
-    {!props.lease && <p className="form-hint">Start editing to submit.</p>}
+    {!props.lease && <p className="form-hint">Editing access is required to submit.</p>}
     <div className="inline-actions"><button type="button" className="primary-button" disabled={loading || !readiness?.ready || !props.canSubmit || props.pendingChanges || !reviewerId || !props.lease} onClick={() => void submit()}>{loading ? "Submitting…" : "Freeze and submit"}</button><button type="button" className="quiet-button" disabled={loading} onClick={() => void refresh()}>Refresh checks</button></div>
     <p className="form-hint" role="status">{status}</p>
   </section>;

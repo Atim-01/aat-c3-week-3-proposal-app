@@ -11,6 +11,7 @@ export type GenerationCandidateView = {
   id: string;
   kind: string;
   state: string;
+  evidence_sources?: { id: string; name: string }[] | null;
 };
 
 export type IntakeGenerationPhase = "idle" | "loading" | "success" | "failure";

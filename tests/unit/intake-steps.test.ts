@@ -149,7 +149,9 @@ test("intake wizard markup requires step validation and a focused generate exper
   assert.match(wizard, /Continue without documents/);
   assert.match(wizard, /SparkleIcon/);
   assert.match(wizard, /Generate proposal/);
-  assert.match(wizard, /Take over editing/);
+  assert.doesNotMatch(wizard, /Take over editing/);
+  assert.doesNotMatch(editor, /Start editing/);
+  assert.doesNotMatch(editor, /Take over editing/);
   assert.match(wizard, /props.step < 5 \? <div className="wizard-actions">/);
   assert.doesNotMatch(wizard, /Your proposal is ready for review!/);
   assert.doesNotMatch(wizard, /Ready to generate your proposal/);

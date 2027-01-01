@@ -917,3 +917,38 @@ Step 5 now shows one centered Generate proposal action with a sparkle icon. Gene
 | `npm.cmd run lint` | Passed with 5 existing warnings | 0 errors. |
 | Full integration suite | Not run | Focused Step 5 correction only. |
 | Live Claude | Not run | Phase 5 local launcher kept `AI_PROVIDER=mock`. |
+
+## Local live Claude enablement (2027-01-01)
+
+Atim asked to use live generation on the current local app. The mock Phase 5 launcher was stopped. Localhost:3002 was restarted against the dedicated Phase 5 database `proposal-platform-phase5-replay-20261231`, with `AI_PROVIDER=anthropic`, model `claude-sonnet-5-6`, and the owner-managed Anthropic key loaded from `.env.local` into process memory only. Hosted Supabase from `.env.local` was not used. Local project and organization caps were set to 150,000 micro-dollars, with a 65,000 micro-dollar per-operation maximum and concurrency 1. No Claude request was made by the agent.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Local provider and caps | Passed | Operations page showed provider `anthropic`, project/org caps USD 0.150000, reserved/committed 0. |
+| App restart | Passed | `http://localhost:3002` reopened the existing local Step Five workspace session. |
+| Live Generate click | Not run | Left for Atim. An unchanged existing mock proposal will reuse its succeeded mock operation instead of calling Claude. |
+
+## Editing, duplicate uploads, upload errors and editor sources (2027-01-01)
+
+Targeted corrections only. Supporting-material Remove, Retry and Include controls were left in place. No database reset, unrelated page redesign or commit. Additive migration `20270101150000_supporting_file_dedup_and_generation_sources.sql` was applied earlier in this pass to the verified Phase 5 local database.
+
+**Implemented**
+
+- Assigned owners acquire the editing lease automatically on open. Start editing, Take over editing and Stop editing are gone from the normal workflow. Refresh restores editing. A second same-owner tab stays read-only, keeps the other tab’s unsaved work, and silently reacquires after the other lease is released. Idle timeout now releases the server lease; later activity in the same tab reacquires without a Start editing click. Other authorized users see a read-only notice naming the assigned owner.
+- Duplicate uploads are rejected by content hash on client and server, including concurrent reserves. Duplicates do not consume another slot. Removed files can be uploaded again.
+- Size, format, duplicate and five-file limit errors use a centered accessible modal with the file name, explanation and recovery action. Multi-file uploads keep successful files and show one summary. Extraction/storage failures stay on the document row.
+- Editor Sources and gaps lists only Ready documents explicitly included, or the evidence snapshot stored on the current candidate/revision after generation. Failed, processing, removed and unchecked files stay in Supporting material. Empty copy is “No supporting documents included.” Long filenames wrap.
+
+**Verification**
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `node --conditions=react-server --import tsx --test tests/unit/supporting-material.test.ts tests/unit/intake-steps.test.ts tests/unit/ui-corrections.test.ts tests/unit/phase3-generation.test.ts` | Passed, 32/32 | Mock / local extraction only |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| Browser: silent lease, refresh, no Start/Take over | Passed | Local app at `http://localhost:3002` |
+| Browser: duplicate, oversized, unsupported and multi-file error modals | Passed | Local app; no Generate click in this pass |
+| Browser: Sources shows included Ready `dup-check.txt` and hides the failed long-name file | Passed | Local app |
+| Browser: uncheck Include, five-file limit modal, re-upload after removal | Not completed | Another session held the editing lease on the verification proposal |
+| Live Claude | Not run by this pass | No generation was started on the verification proposal |
+
+A failed supporting-file row from a storage timeout remains on proposal `e083e589-5ab6-4951-a235-1e40c424ee6c` until it is removed. Changes remain uncommitted.

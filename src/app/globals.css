@@ -374,6 +374,8 @@ body,.app-content,.proposal-workspace,.directory-page{font-size:16px;line-height
 .editor-context{display:grid;gap:14px}
 .context-block{display:grid;gap:8px}
 .file-row{display:grid;gap:2px;padding:8px 0;border-bottom:1px solid #f0edf5}
+.source-file-row,.source-file-row strong{min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.editor-context,.context-block{min-width:0}
 .is-neutral-status{color:#615775;font-weight:550}
 .workspace-hero,.workspace-tabs{min-width:0}
 .workspace-tabs{overflow:auto}
@@ -402,4 +404,10 @@ label input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=co
 .generation-stage-list li.is-complete{color:#166534}
 .generation-success-mark{display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:#dcfce7;color:#15803d;font-size:28px;font-weight:800}
 .generation-modal-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.upload-error-modal{justify-items:stretch;text-align:left}
+.upload-error-modal h2{text-align:center}
+.upload-error-file{margin:0;font-weight:700;overflow-wrap:anywhere}
+.upload-error-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.upload-error-list li{display:grid;gap:4px;padding:10px 12px;border:1px solid #e4ddf0;border-radius:10px;background:#f8f6fc}
+.upload-error-list strong{overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){.generation-spinner,.generation-spinner-lg{animation:none}}

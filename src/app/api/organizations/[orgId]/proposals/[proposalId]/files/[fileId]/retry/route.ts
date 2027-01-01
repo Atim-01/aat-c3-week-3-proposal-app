@@ -20,14 +20,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   if ("error" in context) return context.error;
   if (!z.string().uuid().safeParse(fileId).success) return privateJson({ error: "Invalid file reference." }, 400);
   const parsed = leaseInput.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return privateJson({ error: "Start editing to retry extraction." }, 400);
+  if (!parsed.success) return privateJson({ error: "Editing access is required to retry extraction." }, 400);
   const { data, error } = await context.supabase.rpc("begin_supporting_file_retry", {
     p_org_id: orgId, p_file_id: fileId, p_proposal_id: proposalId, p_version_id: parsed.data.versionId,
     p_client_instance_id: parsed.data.instanceId, p_token_hash_hex: hashOpaque(parsed.data.token),
     p_fence: parsed.data.fence, p_owner_epoch: parsed.data.ownerEpoch,
   });
   const row = data?.[0];
-  if (error || !row) return privateJson({ error: error?.message?.includes("stored object") ? "The stored file is no longer available. Remove this record and upload the document again." : "Start editing to retry extraction." }, error?.message?.includes("stored object") ? 409 : 403);
+  if (error || !row) return privateJson({ error: error?.message?.includes("stored object") ? "The stored file is no longer available. Remove this record and upload the document again." : "Editing access is required to retry extraction." }, error?.message?.includes("stored object") ? 409 : 403);
   const download = await context.supabase.storage.from("proposal-evidence").download(row.object_path);
   if (download.error || !download.data) {
     await context.supabase.rpc("finalize_supporting_file", { p_org_id: orgId, p_file_id: fileId, p_state: "failed", p_extracted_text: null, p_error: "The stored file is no longer available. Remove this record and upload the document again." });

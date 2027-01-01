@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import { DraftEditor } from "./editor";
 import { FrozenWorkspace } from "./frozen-workspace";
+import { sha256Hex } from "@/lib/files/hash";
 
 export default async function ProposalPage({ params, searchParams }: { params: Promise<{ workspace: string; proposalId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { workspace, proposalId } = await params;
@@ -14,7 +15,7 @@ export default async function ProposalPage({ params, searchParams }: { params: P
   const [{ data: version }, { data: client }, { data: files }, { data: members }, historyResponse, { data: assignment }, { data: ownerProfile }] = await Promise.all([
     supabase.from("proposal_versions").select("id,version_no,revision,intake,commercial,proposal_document,client_snapshot,document_gaps,document_warnings,submitted_at,submitted_by,frozen_snapshot,snapshot_hash,updated_at").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("id", proposal.current_version_id).maybeSingle(),
     supabase.from("clients").select("id,company_name,contact_name,contact_email").eq("org_id", org.id).eq("id", proposal.client_id).maybeSingle(),
-    supabase.from("supporting_files").select("id,original_name,mime_type,byte_size,state,extraction_error,include_in_generation,created_at").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("version_id", proposal.current_version_id).order("created_at"),
+    supabase.from("supporting_files").select("id,original_name,mime_type,byte_size,state,extraction_error,include_in_generation,created_at,sha256").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("version_id", proposal.current_version_id).order("created_at"),
     membership.role === "owner" || membership.role === "admin" ? supabase.rpc("list_team_members", { p_org_id: org.id }) : Promise.resolve({ data: [] }),
     supabase.rpc("list_proposal_version_history", { p_org_id: org.id, p_proposal_id: proposal.id, p_limit: 100 }),
     supabase.from("proposal_review_assignments").select("reviewer_id,assignment_no").eq("org_id", org.id).eq("proposal_id", proposal.id).eq("version_id", proposal.current_version_id).order("assignment_no", { ascending: false }).limit(1).maybeSingle(),
@@ -36,5 +37,5 @@ export default async function ProposalPage({ params, searchParams }: { params: P
   if (frozenSnapshot && version.snapshot_hash) {
     return <FrozenWorkspace orgId={org.id} workspace={org.slug} proposalId={proposal.id} versionId={version.id} versionNo={version.version_no} status={proposal.status} title={proposal.title} clientName={client?.company_name ?? "Client"} ownerName={ownerName} reviewerName={reviewerName} snapshot={frozenSnapshot} snapshotHash={version.snapshot_hash} ownerId={proposal.owner_id} currentUserId={user.id} history={historyResponse.data ?? []} canExport={canExport} canResolveDelivery={canResolveDelivery} initialTab={tab} canDecide={canDecide} />;
   }
-  return <DraftEditor orgId={org.id} proposalId={proposal.id} workspace={org.slug} currentUserId={user.id} ownerId={proposal.owner_id} ownerEpoch={proposal.owner_epoch} status={proposal.status} versionId={version.id} versionNo={version.version_no} title={proposal.title} clientName={client?.company_name ?? "Client"} ownerName={ownerName} reviewerName={reviewerName} initialTab={tab} initialRevision={version.revision} initialIntake={version.intake} initialCommercial={version.commercial} initialDocument={version.proposal_document as import("@/lib/db/database.types").ProposalDocument} members={(members ?? []).filter((member) => member.status === "active")} canReassign={membership.role === "owner" || membership.role === "admin"} contactEmail={String(client?.contact_email ?? "")} files={files ?? []} history={historyResponse.data ?? []} gaps={gaps} />;
+  return <DraftEditor orgId={org.id} proposalId={proposal.id} workspace={org.slug} currentUserId={user.id} ownerId={proposal.owner_id} ownerEpoch={proposal.owner_epoch} status={proposal.status} versionId={version.id} versionNo={version.version_no} title={proposal.title} clientName={client?.company_name ?? "Client"} ownerName={ownerName} reviewerName={reviewerName} initialTab={tab} initialRevision={version.revision} initialIntake={version.intake} initialCommercial={version.commercial} initialDocument={version.proposal_document as import("@/lib/db/database.types").ProposalDocument} members={(members ?? []).filter((member) => member.status === "active")} canReassign={membership.role === "owner" || membership.role === "admin"} contactEmail={String(client?.contact_email ?? "")} files={(files ?? []).map((file) => ({ ...file, sha256: sha256Hex(file.sha256) }))} history={historyResponse.data ?? []} gaps={gaps} />;
 }

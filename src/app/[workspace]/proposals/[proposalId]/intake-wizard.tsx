@@ -12,6 +12,7 @@ import type { IntakeGenerationPhase } from "@/lib/proposals/generation-progress"
 import { formatFileSize, occupyingAttachmentCount, selectedGenerationCount, SUPPORTING_FILE_ACCEPT } from "@/lib/files/limits";
 import { SparkleIcon } from "@/components/action-icons";
 import { GenerationModal } from "./generation-modal";
+import { UploadErrorModal, type UploadRejection } from "./upload-error-modal";
 
 type FileRow = { id: string; original_name: string; state: string; extraction_error: string | null; byte_size: number; include_in_generation?: boolean; downloadable?: boolean; retryable?: boolean };
 
@@ -47,8 +48,9 @@ export function IntakeWizard(props: {
   generationUnknown: boolean;
   canRetryGeneration: boolean;
   canGenerate: boolean;
-  needsTakeover: boolean;
   generationModalOpen: boolean;
+  uploadRejections: UploadRejection[];
+  onCloseUploadErrors: () => void;
   onIntake: (key: string, value: string) => void;
   onCommercial: (value: Record<string, unknown>) => void;
   onSaveContinue: () => void | Promise<void>;
@@ -59,7 +61,6 @@ export function IntakeWizard(props: {
   onRetryFile: (fileId: string) => void;
   onGenerate: () => void;
   onOpenEditor: () => void;
-  onTakeover: () => void;
   onCheckGeneration: () => void;
   onCloseGeneration: () => void;
   onImport: (intake: Record<string, string>, commercial: Record<string, unknown> | null) => void;
@@ -143,7 +144,6 @@ export function IntakeWizard(props: {
           <p className="form-hint">{occupyingAttachmentCount(props.files)} of 5 files</p>
         </div>
         <p className="form-hint">Supporting documents are optional. You can continue without uploading files.</p>
-        {props.disabled ? <p className="status-banner is-warn">Start editing to upload, include, retry or remove supporting files.</p> : null}
         <div className={`upload-drop${props.disabled ? " is-disabled" : ""}`} onDragOver={(event) => { event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (!props.disabled) props.onUpload(Array.from(event.dataTransfer.files ?? [])); }}>
           <strong>Drop files here or choose files</strong>
           <p>PDF, DOCX, TXT, MD · 10 MB · 5 files</p>
@@ -169,12 +169,10 @@ export function IntakeWizard(props: {
         <p className="form-hint">{selectedGenerationCount(props.files)} document{selectedGenerationCount(props.files) === 1 ? "" : "s"} selected for proposal generation.</p>
         {props.files.some((file) => file.state === "failed") && <p className="status-banner is-warn">Failed documents are excluded from generation. Remove or retry them if needed. You can still continue.</p>}
         {filesError ? <p className="field-error" role="alert">{filesError}</p> : null}
-        <p className="form-hint" role="status">{props.fileMessage}</p>
+        {props.fileMessage ? <p className="form-hint" role="status">{props.fileMessage}</p> : null}
       </div>}
       {props.step === 5 && <div className="generation-ready">
-        {props.needsTakeover
-          ? <button type="button" className="primary-button generate-proposal-button" onClick={props.onTakeover}>Take over editing</button>
-          : <button type="button" className="primary-button generate-proposal-button" disabled={props.generationBusy} onClick={props.onGenerate}><SparkleIcon />Generate proposal</button>}
+        <button type="button" className="primary-button generate-proposal-button" disabled={props.generationBusy || props.disabled} onClick={props.onGenerate}><SparkleIcon />Generate proposal</button>
       </div>}
       {props.step < 5 ? <div className="wizard-actions">
         <button type="button" className="quiet-button" disabled={props.step === 1} onClick={() => props.onStep(Math.max(1, props.step - 1))}>← Back</button>
@@ -182,6 +180,7 @@ export function IntakeWizard(props: {
           ? <button type="button" className="primary-button" onClick={() => void props.onContinueWithoutDocuments()}>Continue without documents →</button>
           : <button type="button" className="primary-button" onClick={() => void props.onSaveContinue()}>{props.canSave ? "Save & continue →" : "Continue →"}</button>}
       </div> : null}
+      <UploadErrorModal open={props.uploadRejections.length > 0} rejections={props.uploadRejections} onClose={props.onCloseUploadErrors} />
       <GenerationModal
         open={props.generationModalOpen}
         phase={props.generationPhase === "success" || props.generationPhase === "failure" ? props.generationPhase : "loading"}

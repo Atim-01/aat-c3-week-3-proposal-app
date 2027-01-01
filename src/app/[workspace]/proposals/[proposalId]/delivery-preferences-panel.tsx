@@ -28,7 +28,7 @@ export function DeliveryPreferencesPanel(props: {
   }, [endpoint, props.contactEmail, props.versionId]);
 
   async function save() {
-    if (!props.lease || !props.leaseActive || !props.canSave) { setMessage("Start editing and wait for autosave before saving."); return; }
+    if (!props.lease || !props.leaseActive || !props.canSave) { setMessage("Wait for autosave before saving delivery preferences."); return; }
     setBusy(true); setMessage("Saving…");
     try {
       const response = await fetch(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({

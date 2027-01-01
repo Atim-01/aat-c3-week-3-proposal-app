@@ -49,11 +49,12 @@ export function selectedGenerationCount(files: { state: string; include_in_gener
   return files.filter((file) => file.state === "ready" && file.include_in_generation !== false).length;
 }
 
-export function clientUploadIssue(file: { name: string; size: number; type: string }, currentCount: number) {
-  if (currentCount >= MAX_SUPPORTING_FILES) return "This draft already has 5 supporting files. Remove a file before adding another.";
+export function clientUploadIssue(file: { name: string; size: number; type: string }, currentCount: number, duplicate = false) {
   if (file.size < 1) return "Choose a file that contains data.";
-  if (file.size > MAX_SUPPORTING_FILE_BYTES) return "Each supporting file must be 10 MB or smaller.";
+  if (file.size > MAX_SUPPORTING_FILE_BYTES) return "File exceeds 10 MB.";
   const mimeType = mimeForFileName(file.name);
-  if (!mimeType || !browserTypeAllowed(mimeType, file.type)) return "Only PDF, DOCX, TXT and Markdown files are accepted.";
+  if (!mimeType || !browserTypeAllowed(mimeType, file.type)) return "Unsupported file format.";
+  if (duplicate) return "Duplicate file.";
+  if (currentCount >= MAX_SUPPORTING_FILES) return "Maximum five attachments reached.";
   return null;
 }

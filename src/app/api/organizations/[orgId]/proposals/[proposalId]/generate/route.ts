@@ -14,8 +14,8 @@ export async function GET(_request: Request, { params }: Params) {
   const { data: proposal } = await context.supabase.from("proposals").select("id").eq("org_id", orgId).eq("id", proposalId).maybeSingle();
   if (!proposal) return privateJson({ error: "Proposal unavailable." }, 404);
   const [{ data: operations, error: operationError }, { data: candidates, error: candidateError }] = await Promise.all([
-    context.supabase.from("generation_operations").select("id,kind,section_key,status,provider_mode,model_id,attempt_count,last_error_code,candidate_id,provider_started_at,created_at,completed_at").eq("org_id", orgId).eq("proposal_id", proposalId).order("created_at", { ascending: false }).limit(20),
-    context.supabase.from("generation_candidates").select("id,kind,section_key,state,document,gaps,warnings,model_id,input_tokens,output_tokens,base_revision,owner_epoch,context_fingerprint,created_at").eq("org_id", orgId).eq("proposal_id", proposalId).order("created_at", { ascending: false }).limit(10),
+    context.supabase.from("generation_operations").select("id,kind,section_key,status,provider_mode,model_id,attempt_count,last_error_code,candidate_id,provider_started_at,created_at,completed_at,evidence_sources").eq("org_id", orgId).eq("proposal_id", proposalId).order("created_at", { ascending: false }).limit(20),
+    context.supabase.from("generation_candidates").select("id,kind,section_key,state,document,gaps,warnings,model_id,input_tokens,output_tokens,base_revision,owner_epoch,context_fingerprint,created_at,evidence_sources").eq("org_id", orgId).eq("proposal_id", proposalId).order("created_at", { ascending: false }).limit(10),
   ]);
   if (operationError || candidateError) return privateJson({ error: "Generation history is unavailable." }, 503);
   return privateJson({ operations: operations ?? [], candidates: candidates ?? [] });

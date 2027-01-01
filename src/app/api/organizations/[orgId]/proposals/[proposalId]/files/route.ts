@@ -37,14 +37,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   try { form = await request.formData(); } catch { return privateJson({ error: "Upload form could not be read." }, 400); }
   const file = form.get("file");
   const checked = metadata.safeParse({ versionId: form.get("versionId"), instanceId: form.get("instanceId"), token: form.get("token"), fence: form.get("fence"), ownerEpoch: form.get("ownerEpoch") });
-  if (!(file instanceof File) || !checked.success) return privateJson({ error: "Start editing, then choose a PDF, DOCX, TXT or Markdown file." }, 400);
-  if (file.size < 1) return privateJson({ error: "Choose a file that contains data." }, 400);
-  if (file.size > MAX_SUPPORTING_FILE_BYTES) return privateJson({ error: "Each supporting file must be 10 MB or smaller." }, 400);
+  if (!(file instanceof File) || !checked.success) return privateJson({ error: "Editing access is required to upload a PDF, DOCX, TXT or Markdown file." }, 400);
+  if (file.size < 1) return privateJson({ error: "Choose a file that contains data.", code: "empty" }, 400);
+  if (file.size > MAX_SUPPORTING_FILE_BYTES) return privateJson({ error: "File exceeds 10 MB.", code: "size" }, 400);
   const originalName = file.name.split(/[\\/]/).at(-1) ?? "";
   const mimeType = mimeForFileName(originalName);
-  if (!mimeType || !browserTypeAllowed(mimeType, file.type)) return privateJson({ error: "Only PDF, DOCX, TXT and Markdown files are accepted." }, 415);
+  if (!mimeType || !browserTypeAllowed(mimeType, file.type)) return privateJson({ error: "Unsupported file format.", code: "format" }, 415);
   const bytes = Buffer.from(await file.arrayBuffer());
-  if (!contentMatchesMime(bytes, mimeType)) return privateJson({ error: "File content does not match its extension." }, 415);
+  if (!contentMatchesMime(bytes, mimeType)) return privateJson({ error: "Unsupported file format.", code: "format" }, 415);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const info = checked.data;
   const { data: reserved, error: reserveError } = await context.supabase.rpc("reserve_supporting_file", {
@@ -54,8 +54,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   });
   const row = reserved?.[0];
   if (reserveError || !row) {
-    const message = reserveError?.message?.includes("maximum supporting file count") ? "This draft already has 5 supporting files. Remove a file before adding another." : "Start editing to upload supporting files.";
-    return privateJson({ error: message }, reserveError?.message?.includes("maximum supporting file count") ? 409 : 403);
+    if (reserveError?.message?.includes("duplicate supporting file") || reserveError?.code === "23505") {
+      return privateJson({ error: "Duplicate file.", code: "duplicate" }, 409);
+    }
+    if (reserveError?.message?.includes("maximum supporting file count")) {
+      return privateJson({ error: "Maximum five attachments reached.", code: "limit" }, 409);
+    }
+    return privateJson({ error: "Editing access is required to upload supporting files." }, 403);
   }
   const upload = await context.supabase.storage.from("proposal-evidence").upload(row.object_path, bytes, { contentType: mimeType, cacheControl: "0", upsert: false });
   if (upload.error) {
