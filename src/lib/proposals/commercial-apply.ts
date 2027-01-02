@@ -1,3 +1,4 @@
+import { visibleText } from "@/lib/ai/untrusted-text";
 import { canonicalCommercial } from "@/lib/proposals/commercial";
 import { commercialFromExtraction, extractCommercialFacts, uncontestedTerms, type CommercialExtraction } from "@/lib/proposals/commercial-extract";
 import { sharedCommercialSchema } from "@/lib/proposals/commercial-schema";
@@ -7,7 +8,7 @@ type FileRow = { original_name: string; extracted_text: string | null; include_i
 type DraftInput = { intake: Record<string, unknown>; commercial: Record<string, unknown>; files?: FileRow[] | null };
 
 export function evidenceFromFiles(files: FileRow[] | null | undefined) {
-  return (files ?? []).flatMap((file) => file.state === "ready" && file.include_in_generation !== false && file.extracted_text ? [{ name: file.original_name, text: file.extracted_text }] : []);
+  return (files ?? []).flatMap((file) => file.state === "ready" && file.include_in_generation !== false && file.extracted_text ? [{ name: file.original_name, text: visibleText(file.extracted_text) }] : []);
 }
 
 export function extractFromDraft(input: DraftInput): CommercialExtraction {

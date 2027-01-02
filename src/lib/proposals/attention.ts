@@ -1,6 +1,8 @@
 import { STEP_FIELD_KEYS, STEP_REQUIRED_FIELDS } from "@/lib/intake/steps";
 import { commercialTermsResolved } from "@/lib/proposals/canonical-sections";
+import { parseAmounts } from "@/lib/proposals/commercial-extract";
 import { analyzePricingNotes, fixedTotalMinor } from "@/lib/proposals/commercial-presentation";
+import { unsupportedFinancialClaims } from "@/lib/proposals/financial-claims";
 
 export type AttentionAction = "intake" | "pricing" | "terms" | "timeline" | "sources" | "contact";
 
@@ -36,6 +38,12 @@ const FIELD_TITLES: Record<string, string> = {
 
 function clean(message: string): string {
   return message.replace(/\s+/g, " ").trim();
+}
+
+/** An unsupported number that is part of a money amount is a financial claim, not ordinary wording. */
+function claimsMoney(message: string, body: string): boolean {
+  const claims = message.match(/numeric claim\(s\): (.+)\.$/)?.[1]?.split(", ") ?? [];
+  return parseAmounts(body).some((item) => claims.some((claim) => body.slice(item.index, item.end).includes(claim)));
 }
 
 function sectionGapResolved(message: string, body: string | undefined): boolean {
@@ -105,6 +113,8 @@ export function attentionItems(input: {
   sections?: SectionBody[];
   extractionConflicts?: { field: string; message: string }[];
   extractionReady?: boolean;
+  /** Supplied text, when available, so amounts found in no source are also reported. */
+  background?: string[];
 }): AttentionItem[] {
   const items: AttentionItem[] = [];
   const seen = new Set<string>();
@@ -133,6 +143,10 @@ export function attentionItems(input: {
   const contested = new Set(conflicts.map((conflict) => conflict.field));
 
   for (const conflict of conflicts) {
+    if (conflict.field === "source_instructions") {
+      add({ id: `instructions-${fingerprintOf(conflict.message)}`, title: "Check the supplied content", detail: clean(conflict.message), action: "sources", actionLabel: "View documents", target: { step: 4, field: "documents" }, keepLabel: "Looks good", content: "" });
+      continue;
+    }
     const title = conflict.field === "proposed_timeline" ? "Timelines do not match" : conflict.field === "payment_schedule" ? "Payment schedules do not match" : conflict.field === "validity_days" ? "Validity periods do not match" : conflict.field === "currency" ? "Currencies do not match" : "Prices do not match";
     const timelineConflict = conflict.field === "proposed_timeline";
     add({
@@ -145,6 +159,11 @@ export function attentionItems(input: {
   }
   for (const gap of analyzePricingNotes(current("estimated_pricing"), commercial)) {
     if (gap.kind === "conflict") add({ id: "pricing-mismatch", title: "Pricing notes do not match the saved price", detail: gap.message, action: "pricing", actionLabel: "Edit pricing notes", target: { step: 3, field: "estimated_pricing" }, required: true, content: price });
+  }
+  const claims = unsupportedFinancialClaims({ sections, intake: input.intake ?? {}, commercial, background: input.background });
+  for (const key of new Set(claims.map((claim) => claim.key))) {
+    const text = claims.filter((claim) => claim.key === key).map((claim) => `“${claim.text.slice(0, 200)}”`).slice(0, 3).join(" ");
+    add({ id: `claim-${key}`, title: "Remove an unsupported price or discount", detail: `${text} is not supported by the saved pricing. Revise the section, or correct the pricing in the intake.`, action: "pricing", actionLabel: "View section", target: { section: key }, required: true, content: text });
   }
   if (!priced && !contested.has("estimated_pricing") && !contested.has("currency")) {
     add({ id: "pricing", title: "Add the missing investment amount", detail: "No saved investment amount is available yet. Add only the missing pricing details.", action: "pricing", actionLabel: "Edit pricing", target: { step: 3, field: "investment" }, content: `${price}|${current("estimated_pricing")}` });
@@ -183,7 +202,7 @@ export function attentionItems(input: {
       continue;
     }
     const named = field.startsWith("section:") ? sections.find((section) => section.key === field.slice(8)) ?? { key: field.slice(8), body: "" } : closestSection(message, sections);
-    add({ id, title: field.startsWith("section:") ? `Review the ${named.key.replaceAll("_", " ")} section` : "Check a proposal detail", detail: message, action: "intake", actionLabel: "View section", target: { section: named.key }, keepLabel: "Looks good", content: named.body });
+    add({ id, title: field.startsWith("section:") ? `Review the ${named.key.replaceAll("_", " ")} section` : "Check a proposal detail", detail: message, action: "intake", actionLabel: "View section", target: { section: named.key }, required: gap.kind === "unsupported" && claimsMoney(message, named.body), keepLabel: "Looks good", content: named.body });
   }
 
   for (const warning of input.warnings ?? []) {

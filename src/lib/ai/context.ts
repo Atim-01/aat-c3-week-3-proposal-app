@@ -3,6 +3,8 @@ import { GenerationContextSchema, GapSchema, NARRATIVE_KEYS, ProposalDocumentSch
 import { analyzePricingNotes } from "@/lib/proposals/commercial-presentation";
 import { canonicalSectionBodies } from "@/lib/proposals/canonical-sections";
 import { extractCommercialFacts, parseAmounts } from "@/lib/proposals/commercial-extract";
+import { unsupportedFinancialClaims } from "@/lib/proposals/financial-claims";
+import { containsInstructions, visibleText } from "./untrusted-text";
 
 export type OperationKind = "generate_full" | "regenerate_section";
 
@@ -41,7 +43,16 @@ export function validateContext(input: unknown): GenerationContext {
   const flat = JSON.stringify(parsed.data.intake) + JSON.stringify(parsed.data.commercial) + parsed.data.evidence.map((item) => item.text).join(" ");
   if (!flat.replace(/[\s{}\[\]",:]/g, "").length) throw new Error("Add meaningful intake or supporting evidence before generation.");
   if (JSON.stringify(parsed.data).length > 50_000) throw new Error("Generation context exceeds the configured limit.");
-  return parsed.data;
+  return {
+    ...parsed.data,
+    intake: Object.fromEntries(Object.entries(parsed.data.intake).map(([key, value]) => [key, typeof value === "string" ? visibleText(value) : value])),
+    evidence: parsed.data.evidence.map((item) => ({ ...item, name: visibleText(item.name), text: visibleText(item.text) })),
+  };
+}
+
+/** Supplied text that may support a fact. Content that tries to direct the AI cannot support an amount. */
+function backgroundText(context: GenerationContext): string[] {
+  return [...Object.values(context.intake).map(String), ...context.evidence.map((item) => item.text)].filter((text) => !containsInstructions(text));
 }
 
 export function allowedSourceRefs(context: GenerationContext) {
@@ -95,8 +106,7 @@ function unsupportedNumericClaims(sections: { key: string; body: string }[], con
 function introducedAmounts(sections: { key: string; body: string }[], context: GenerationContext): string[] {
   const keyOf = (item: { currency: string | null; minor: bigint }) => `${item.currency} ${item.minor}`;
   const read = (text: string) => parseAmounts(text).map(keyOf);
-  const supplied = [...Object.values(context.intake).map(String), ...context.evidence.map((item) => item.text)];
-  const allowed = new Set(supplied.flatMap(read));
+  const allowed = new Set(backgroundText(context).flatMap(read));
   const { budget_minor: budget } = extractCommercialFacts({ estimatedPricing: String(context.intake.estimated_pricing ?? ""), evidence: context.evidence });
   if (budget) for (const item of [...allowed]) if (item.endsWith(` ${budget}`)) allowed.delete(item);
   const canonical = canonicalSectionBodies({ intake: context.intake, commercial: context.commercial, evidence: context.evidence });
@@ -123,7 +133,9 @@ export function validateAndBuildCandidate(raw: unknown, contextValue: unknown, m
     if (gap.sourceRefs.some((source) => !sources.has(source))) throw new CandidateValidationError("The provider cited a gap source outside the authorized proposal context.", "provider_unauthorized_source");
   }
 
-  if (mode.kind === "regenerate_section" && introducedAmounts(sections, context).length) throw new CandidateValidationError("The suggested wording changed a confirmed amount. The saved draft was not changed.", "provider_financial_change");
+  const claims = (items: { key: string; body: string }[]) => unsupportedFinancialClaims({ sections: items, intake: context.intake, commercial: context.commercial, background: backgroundText(context) });
+  const existingClaims = new Set(claims(context.document.sections).map((claim) => claim.text));
+  if (mode.kind === "regenerate_section" && (introducedAmounts(sections, context).length || claims(sections).some((claim) => !existingClaims.has(claim.text)))) throw new CandidateValidationError("The suggested wording changed a confirmed amount. The saved draft was not changed.", "provider_financial_change");
 
   const deterministic = mode.kind === "generate_full" ? [canonicalSection("timeline", context), canonicalSection("investment", context), canonicalSection("terms", context)] : [];
   const allSections = [...sections, ...deterministic].sort((a, b) => SECTION_KEYS.indexOf(a.key as SectionKey) - SECTION_KEYS.indexOf(b.key as SectionKey));

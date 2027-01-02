@@ -1,3 +1,4 @@
+import { containsInstructions } from "@/lib/ai/untrusted-text";
 import { SUPPORTED_CURRENCIES } from "@/lib/intake/fields";
 
 export type ExtractedLineItem = { description: string; quantity: number; unit_price_minor: string };
@@ -322,7 +323,10 @@ export function extractCommercialFacts(input: {
   const timelineText = String(input.proposedTimeline ?? "").trim();
   const evidence = input.evidence ?? [];
   const intake = readSource("Intake pricing notes", pricing, true);
-  const sources = [intake, ...evidence.map((file) => readSource(file.name, file.text, false))];
+  // A source that tries to direct the AI is still readable content, but it cannot supply prices or terms.
+  const read = [{ source: intake, text: pricing }, ...evidence.map((file) => ({ source: readSource(file.name, file.text, false), text: file.text }))];
+  const rejected = read.filter((item) => containsInstructions(item.text)).map((item) => item.source);
+  const sources = read.map((item) => item.source).filter((source) => !rejected.includes(source));
   const conflicts: ExtractionConflict[] = [];
 
   // Price: the intake leads; a document leads only when the intake states no price.
@@ -332,6 +336,10 @@ export function extractCommercialFacts(input: {
   let total: bigint | null = null;
   let discount = ZERO;
   let taxBps = 0;
+  for (const source of rejected) {
+    const neededForPrice = !lead && (source.items.length > 0 || source.totals.length > 0);
+    conflicts.push({ field: neededForPrice ? "estimated_pricing" : "source_instructions", message: `${source.name} contains instructions aimed at the AI or the approval process. They were not followed, and its prices and terms were not used.${neededForPrice ? " Enter the confirmed investment amount." : ""}` });
+  }
   if (lead) {
     const math = computed(lead);
     const expected = [math.total, math.taxable, math.subtotal];
@@ -341,7 +349,8 @@ export function extractCommercialFacts(input: {
     } else if (lead.items.length && (!math.valid || total !== math.total)) {
       conflicts.push({ field: "estimated_pricing", message: `The line items add up to ${money(lead.currencies[0] ?? null, math.total)}, but the stated total is ${money(lead.currencies[0] ?? null, total)}. Correct the amounts.` });
     }
-    const breakdown = lead.items.length ? lead : priced.find((source) => source.items.length && computed(source).valid && computed(source).total === total);
+    if (!lead.isIntake && lead.discount > ZERO) conflicts.push({ field: "estimated_pricing", message: `${lead.name} includes a discount of ${money(lead.currencies[0] ?? null, lead.discount)} that is not in the intake. Enter the confirmed investment amount.` });
+    const breakdown = lead.items.length ? lead : priced.find((source) => source.items.length && (source.isIntake || source.discount === ZERO) && computed(source).valid && computed(source).total === total);
     if (breakdown) {
       items = breakdown.items;
       discount = breakdown.discount;

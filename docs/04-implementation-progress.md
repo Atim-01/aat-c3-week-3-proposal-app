@@ -1417,3 +1417,20 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 | Real draft editor in headless Chrome with stubbed network: navigation, highlight, keep, remount, content change | Passed | None |
 | Typecheck, lint, production build | Passed; lint has 7 existing warnings | Not applicable |
 | Signed-in walkthrough of the hosted site, live Generate, live email | Not run | Not applicable |
+
+## Prompt injection safeguards — 2027-01-02
+
+**Findings:** Price, timeline and terms were already rendered by the application, model output was schema-restricted, and the model had no tools. The narrative was weaker: section regeneration accepted any amount found in a document, percentages and discounts were not checked, full generation only raised a dismissible advisory, and extraction could use prices and discounts from a document containing AI-directed text.
+
+**Implemented:** One check for AI-directed text and one check for unsupported prices, discounts and payment shares are shared by full generation, section regeneration, commercial extraction, the attention panel and the submission route. Documents and general intake fields can never authorise a price or discount. Unsupported financial claims cannot be kept and block submission through the application route. Hidden characters are removed before use, and the provider prompt labels supplied content as untrusted.
+
+**Limits:** Pattern checks cannot recognise every phrasing. A plain false price in a document, with no saved price and no AI-directed text, still looks like a normal quotation, so independent review remains the final safeguard.
+
+**Migration:** None.
+
+| Check | Result | Provider |
+|---|---|---|
+| All `tests/unit/*.test.ts`, including `prompt-injection.test.ts` | Passed: 106/106 | Mock, including a fixture that obeys injected text |
+| Repository fixture documents checked for false positives | None flagged; two intentionally unreadable files skipped | None |
+| Typecheck, lint, production build | Passed; lint has 7 existing warnings | Not applicable |
+| Real Claude resistance to injected text, hosted proposals, database suites | Not run | Not applicable |
