@@ -216,7 +216,7 @@ export async function runClaimedProposalPdfExport(admin: PdfExportAdmin, operati
     if (reserveError || !reservation || typeof reservation !== "object" || Array.isArray(reservation)) throw new PdfExportFailure("artifact_reservation_failed", false);
     const artifact = reservation as Record<string, unknown>;
     const storagePath = String(artifact.storagePath ?? "");
-    if (!storagePath || !/^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[a-f0-9]{64}\/pdfkit-0\.21\.0\+template-1\.pdf$/.test(storagePath)) throw new PdfExportFailure("artifact_path_invalid", false);
+    if (!storagePath || !/^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[a-f0-9]{64}\/pdfkit-0\.21\.0\+template-[12]\.pdf$/.test(storagePath)) throw new PdfExportFailure("artifact_path_invalid", false);
 
     const bucket = admin.storage.from("proposal-artifacts");
     let stored = await bucket.download(storagePath);

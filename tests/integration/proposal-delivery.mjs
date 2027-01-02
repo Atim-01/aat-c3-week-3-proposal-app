@@ -77,6 +77,10 @@ begin
     job:=public.authorize_proposal_pdf_download(org,(art->>'artifactId')::uuid);
     assert job->>'clientName'='Synthetic Co' and job->>'title'='Workflow review for Synthetic Co' and job->>'versionNo'='1', 'the download carries the approved naming details';
     assert public.record_proposal_pdf_download(org,(art->>'artifactId')::uuid,sha,1234), 'an authorised download is recorded';
+    assert art->>'storagePath' like '%/pdfkit-0.21.0+template-2.pdf', 'new exports use the second PDF design';
+    update public.proposal_pdf_export_details set renderer_version='pdfkit-0.21.0+template-1' where operation_id=op;
+    job:=public.create_proposal_pdf_export(org,prop,ver,gen_random_uuid());
+    assert job->>'reused'='true' and job->>'operationId'=op::text and job->>'artifactId'=art->>'artifactId', 'a version with a finished PDF in the earlier design keeps that file';
     execute read_sql into pv;
     create_sql:=format('select public.create_proposal_email_delivery_intent(%L,%L,%L,%L,%%L,%L,1234,%%L,''smtp'')',org,prop,ver,art->>'artifactId',sha);
 

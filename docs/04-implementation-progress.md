@@ -1507,3 +1507,21 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 | `tests/integration/proposal-delivery.mjs` (rolled back): reserved PDF, permissions, recipient rules, duplicate sends, worker claims, history, unchanged snapshot | Passed | None |
 | Production build on the local stack in headless Chrome: prepare and download, SHA-256 and size match, salesperson name in the PDF, email preview and send, double click, duplicate refusal, external record | Passed | Mock; no email sent |
 | Live email to a client, live generation, historical Phase 3–5 replay suites | Not run | Not applicable |
+
+## Default PDF design — 2027-01-02
+
+**Implemented:** New exports follow the owner's reference design: a cover with shades of the workspace brand colour, a two-column layout, key figures, ruled investment and payment tables, and a footer with client, version and page number. Brand name and colour come from the frozen approval snapshot, which takes them from Workspace Settings at submission.
+
+- *Content:* approved wording and canonical prices are printed in full. Key figures are read by fixed rules from approved statements in the executive summary and timeline; fewer than two means none are shown. No AI is used.
+- *Pagination:* headings stay with their text, price tables up to about half a page stay whole, and longer ones repeat their header. Continued sections are labelled.
+- *Integrity:* the snapshot hash no longer appears in the PDF or its properties. It is still checked before rendering and stored with the artifact, alongside the PDF-byte hash.
+
+**Migration:** `supabase/migrations/20270102130000_proposal_pdf_template_2.sql` records new exports as renderer `template-2`. A version that already has a finished PDF keeps that exact file. No rows change. Deploy the code first, because the earlier worker rejects `template-2` paths.
+
+| Check | Result | Provider |
+|---|---|---|
+| All unit tests, including exact wording, margins, overlap, long tables, key figures and default colour | Passed: 133/133 | Mock |
+| `tests/integration/proposal-delivery.mjs` (rolled back), including reuse of an earlier finished PDF | Passed | None |
+| Production build in headless Chrome on the local stack: prepare, download, hash match, email preview and send, duplicate refusal, external record | Passed | Mock email |
+| Visual comparison with the reference: short, 10-page, light-colour and non-Latin-character samples | Passed | None |
+| Live email, live generation, historical Phase 3–5 replay suites | Not run | Not applicable |

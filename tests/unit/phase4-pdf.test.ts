@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { keyFigures } from "../../src/lib/pdf/key-figures";
 import { renderApprovedProposalPdf } from "../../src/lib/pdf/render-approved-proposal";
 
 const sectionKeys = ["executive_summary", "objectives", "solution", "scope", "deliverables", "timeline", "investment", "assumptions", "terms", "next_steps"];
@@ -60,13 +61,13 @@ test("approved PDF is deterministic, extractable, canonical and excludes interna
   const parsed = await extract(first);
   assert.ok(first.subarray(0, 5).equals(Buffer.from("%PDF-")));
   assert.match(parsed.text, /Synthetic workflow proposal/);
-  assert.match(parsed.text, /Approved 2026-12-31/);
+  assert.match(parsed.text, /Approved\s+31 December 2026/);
   assert.match(parsed.text, /Synthetic Independent Reviewer/);
   assert.match(parsed.text, /Synthetic executive summary content/);
   assert.match(parsed.text, /Café — résumé • naïve/);
   assert.match(parsed.text, /Total investment\s+USD 250\.00/);
   assert.match(parsed.text, /Tax treatment: to be confirmed/);
-  assert.match(parsed.text, /Synthetic review\s+2\s+USD 125\.00\s+USD 250\.00/);
+  assert.match(parsed.text, /Synthetic review\s+USD 250\.00\s+2 × USD 125\.00/);
   assert.doesNotMatch(parsed.text, /USD 900\.00/, "AI-written investment prose does not replace canonical commercial data");
   assert.doesNotMatch(parsed.text, /synthetic-private-source\.txt|Internal review gap|Synthetic internal warning/);
 });
@@ -102,41 +103,85 @@ test("long untrusted narrative wraps across valid pages without creating active 
   assert.ok(parsed.count >= 2, "long content is paginated");
   assert.match(parsed.text, /<tag>/);
   assert.match(parsed.text, /Next steps/);
-  assert.match(parsed.text, /Approved snapshot SHA-256/);
+  assert.doesNotMatch(parsed.text, /SHA-256|b{64}/);
 });
 
-test("two-page approved PDF keeps each footer on its source page with balanced graphics state", async () => {
-  const repeatedParagraph = "Verified synthetic scope remains bounded, client-facing, and grounded in the approved snapshot. ".repeat(5);
-  const twoPageSnapshot = {
-    ...baseSnapshot,
-    sections: sectionKeys.map((key) => ({
-      key,
-      body: key === "investment" ? "" : `${key}: ${repeatedParagraph}`,
-    })),
-  };
-  const pdf = await renderApprovedProposalPdf(twoPageSnapshot, snapshotHash, approval);
+test("every content page has the brand, client, version and page number, and no technical reference", async () => {
+  const repeated = "Verified synthetic scope remains bounded, client-facing, and grounded in the approved snapshot. ".repeat(5);
+  const pdf = await renderApprovedProposalPdf({ ...baseSnapshot, sections: sectionKeys.map((key) => ({ key, body: key === "investment" ? "" : `${key}: ${repeated}` })) }, snapshotHash, approval);
   const parsed = await extract(pdf);
-  const sampleOutput = process.env.PHASE5_PDF_SAMPLE_OUTPUT;
-  if (sampleOutput) await writeFile(sampleOutput, pdf, { flag: "wx" });
-
-  assert.equal(parsed.count, 2, "footer rendering must not append pages beyond the two content pages");
-  for (let index = 0; index < parsed.pages.length; index++) {
-    const page = parsed.pages[index];
-    const hashItem = page.items.find((item) => item.str === `Approved snapshot SHA-256 ${snapshotHash}`);
-    const numberItem = page.items.find((item) => item.str === `${index + 1} / 2`);
-    assert.ok(hashItem, `snapshot hash footer is present on content page ${index + 1}`);
-    assert.ok(numberItem, `correct page number is present on content page ${index + 1}`);
-    assert.ok(Math.abs(hashItem.transform[4] - 55) < 1, "snapshot hash is aligned to the left footer margin");
-    assert.ok(Math.abs(hashItem.transform[5] - 32) < 5, `snapshot hash is placed in the bottom footer band (y=${hashItem.transform[5]})`);
-    assert.ok(Math.abs(page.width - numberItem.transform[4] - numberItem.width - 55) < 1, "page number is aligned to the right footer margin");
-    assert.ok(page.graphicsStateBalanced, `PDF graphics state is balanced on page ${index + 1}`);
+  if (process.env.PHASE5_PDF_SAMPLE_OUTPUT) await writeFile(process.env.PHASE5_PDF_SAMPLE_OUTPUT, pdf, { flag: "wx" });
+  assert.doesNotMatch(parsed.pages[0]!.text, / of \d+$/, "the cover has no page number");
+  for (const [index, page] of parsed.pages.entries()) {
+    assert.ok(page.graphicsStateBalanced);
+    if (!index) continue;
+    const footer = page.items.find((item) => item.str === "Synthetic Northwind, Version 1");
+    const number = page.items.find((item) => item.str === `${index + 1} of ${parsed.count}`);
+    assert.ok(footer && number, `footer is present on page ${index + 1}`);
+    assert.ok(Math.abs(footer.transform[4]! - 56.69) < 1);
+    assert.ok(Math.abs(number.transform[4]! + number.width - 538.58) < 1);
+    assert.ok(page.items.some((item) => item.str === "Synthetic Studio"));
   }
-  assert.match(parsed.pages[0].text, /Executive summary/);
-  assert.match(parsed.pages[1].text, /Next steps/);
-  assert.match(parsed.text, /Total investment\s+USD 250\.00/);
-  const pdfSource = pdf.toString("latin1");
-  assert.ok(pdfSource.includes("/FontFile2"), "the PDF embeds its TrueType font program for rendering");
-  assert.ok(pdfSource.includes("/ToUnicode"), "embedded fonts retain a Unicode map for text extraction");
+  const source = pdf.toString("latin1");
+  assert.ok(!source.includes(snapshotHash) && !parsed.text.includes(baseSnapshot.proposal.id));
+  assert.ok(source.includes("/FontFile2") && source.includes("/ToUnicode"));
+});
+
+const squash = (text: string) => text.replace(/\s+/g, "");
+
+test("approved wording survives layout exactly, in order, without clipping or overlap", async () => {
+  const bodies: Record<string, string> = {
+    executive_summary: "Over four weeks, 240 of 1,200 deliveries arrived late.\n\nOur targets are to raise on-time delivery from 80% to at least 92% and reduce the complaint rate by 25%.",
+    objectives: "The pilot has the following objectives:\n\n1. Improve efficient staff workflow.\n2. Keep the fee at ₦2,400,000 for Oluwaṣeun.\n\nProgress is reviewed weekly.",
+    solution: `Assessment: we will review the office.\n\nTraining: we will train ${"all affected staff carefully ".repeat(120).trim()}.`,
+    deliverables: Array.from({ length: 60 }, (_, index) => `${index + 1}. Deliverable number ${index + 1} ${"with detail ".repeat(index % 9)}`.trim()).join("\n"),
+  };
+  const snapshot = { ...baseSnapshot, sections: baseSnapshot.sections.map((section) => ({ ...section, body: bodies[section.key] ?? section.body })) };
+  const parsed = await extract(await renderApprovedProposalPdf(snapshot, snapshotHash, approval));
+  const column = squash(parsed.pages.slice(1).flatMap((page) => page.items.filter((item) => item.transform[4]! > 175 && item.transform[5]! > 60)).map((item) => item.str).join(" "));
+  for (const key of ["executive_summary", "objectives", "solution", "deliverables"]) {
+    for (const line of bodies[key]!.split(/\n+/)) assert.ok(column.includes(squash(line.replace(/^(\d+)\. /, "$1 "))), `${key} keeps: ${line.slice(0, 60)}`);
+  }
+  for (const page of parsed.pages) {
+    for (const item of page.items.filter((entry) => entry.str.trim())) {
+      assert.ok(item.transform[4]! >= 56 && item.transform[4]! + item.width <= 539.5, `inside the margins: ${item.str}`);
+      assert.ok(item.transform[5]! > 30 && item.transform[5]! < 812);
+      const clash = page.items.find((other) => other !== item && other.str.trim() && Math.abs(other.transform[5]! - item.transform[5]!) < 7 && other.transform[4]! < item.transform[4]! + item.width - 1 && item.transform[4]! < other.transform[4]! + other.width - 1);
+      assert.ok(!clash, `no overlap: ${item.str} / ${clash?.str}`);
+    }
+  }
+});
+
+test("a long price table repeats its header and keeps the total with the last items", async () => {
+  const items = Array.from({ length: 45 }, (_, index) => ({ description: `Package ${index + 1}`, quantity: 1, unit_price_minor: "10000" }));
+  const parsed = await extract(await renderApprovedProposalPdf({ ...baseSnapshot, commercial: { kind: "fixed", currency: "USD", items, discount_minor: "0", tax_bps: 0 } }, snapshotHash, approval));
+  const pages = parsed.pages.filter((page) => /Package \d+/.test(page.text));
+  assert.ok(pages.length >= 2);
+  for (const page of pages) assert.match(page.text, /Item\s+Amount/);
+  assert.match(pages.at(-1)!.text, /Package 45\s+USD 100\.00\s+Total investment\s+USD 4,500\.00/);
+});
+
+test("key figures come only from approved statements", () => {
+  assert.deepEqual(keyFigures("Over four weeks, 240 of 1,200 deliveries arrived late.\n\nOur targets are to raise on-time delivery from 80% to at least 92% and reduce the complaint rate by 25%, from 6 to 4.5. These are targets, not guarantees.", ""), [
+    { value: "240", label: "of 1,200 deliveries arrived late" },
+    { value: "92%", label: "Minimum target for on-time delivery, up from 80%" },
+    { value: "25%", label: "Target reduction in the complaint rate" },
+  ]);
+  assert.deepEqual(keyFigures("960 of 1,200 deliveries were on time (80%). Yaba had 365 of 500 deliveries on time, compared with 595 of 700 in Ikeja. The targets are at least 92% on-time delivery and fewer complaints.", "Project duration: Six weeks from acceptance."), [
+    { value: "960", label: "of 1,200 deliveries were on time" },
+    { value: "92%", label: "Minimum target for on-time delivery" },
+    { value: "Six weeks", label: "Project duration" },
+  ]);
+  assert.deepEqual(keyFigures("We could reduce costs by 40%. Costs may not fall by 10%.", "Project duration: 4 to 6 weeks"), []);
+  assert.deepEqual(keyFigures("We reduce costs by 40%.", "TBD"), [], "a percentage is not presented as a target unless the text calls it one");
+});
+
+test("the cover falls back to the default colour and uses the workspace colour when it is valid", async () => {
+  const cover = async (branding: Record<string, unknown>) => (await renderApprovedProposalPdf({ ...baseSnapshot, organization: { ...baseSnapshot.organization, branding } }, snapshotHash, approval)).toString("latin1");
+  const standard = await cover({ primaryColor: "#14324a" });
+  assert.equal(await cover({}), standard);
+  assert.equal(await cover({ primaryColor: "red" }), standard);
+  assert.notEqual(await cover({ primaryColor: "#693DB2" }), standard);
 });
 
 test("invalid, duplicate or incomplete frozen content fails before any PDF can be returned", async () => {

@@ -46,7 +46,7 @@ The existing Phase 1–3 migration bytes are checked by the disposable replay ha
 
 ## Renderer
 
-`src/lib/pdf/render-approved-proposal.ts` uses pinned `pdfkit@0.21.0` under its MIT license. It uses bundled Liberation Sans regular, bold and italic font files from the installed `pdfjs-dist` distribution, retaining `LICENSE_LIBERATION` (GPLv2 with the font embedding exception). The renderer uses no browser binary, remote font, URL fetch, model HTML or external service. Output carries renderer/template metadata and the approved snapshot SHA-256, distinct from the stored PDF-byte SHA-256.
+`src/lib/pdf/render-approved-proposal.ts` uses pinned `pdfkit@0.21.0` under its MIT license. It uses bundled Hanken Grotesk, with Inter for characters it lacks such as the naira sign; both are under the SIL Open Font License, kept beside the fonts. The renderer uses no browser binary, remote font, URL fetch, model HTML or external service. The approved snapshot SHA-256 and the PDF-byte SHA-256 are stored with the artifact record and are not written into the client's document.
 
 The template is `proposal-template-v1`, in stable documented order. It renders frozen organization/client/salesperson/title/version data, the immutable approval date/reviewer, narrative sections, and application-formatted canonical investment. Investment narrative is omitted. Timeline/terms are the frozen canonical section text; source file names, private source text, internal gaps/warnings, prompts and audit data are not rendered. Long paragraphs paginate; plain strings are control-character cleaned. The parser unit tests inspect extracted page text and verify Unicode Latin text, canonical fixed/range/TBD presentation, and absence of internal/private data.
 
