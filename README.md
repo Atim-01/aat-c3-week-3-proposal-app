@@ -1,106 +1,255 @@
 # Proposal Platform
 
-Multi-user proposal workspaces built on Next.js, Supabase Auth/PostgreSQL/private Storage, and Inngest. Phase 0 through Phase 5 have local implementations. Phase 3 adds durable AI generation and candidate editing; Phase 4 adds independent approval and immutable PDF export; Phase 5 adds explicit release records, safe delivery intents and operational visibility. Hosted Phase 3–5 migrations, real Claude, live email, deployment, and browser acceptance remain pending. The approved Northstar frontend is implemented in the existing Next.js application; four-role browser verification is still pending because the guarded local Phase 5 environment was unavailable during this pass.
+Proposal Platform helps sales teams turn client notes into reviewed, client-ready proposals. A Sales Rep enters the client's needs, Claude drafts the proposal, a second person approves it, and the approved version is downloaded as a PDF or emailed to the client.
 
-Product and architecture sources are in `requirements/` and `docs/01-product-requirements.html` through `docs/03-ui-ux-design.html`. The current implementation and test evidence are tracked in [docs/04-implementation-progress.md](docs/04-implementation-progress.md).
+**Live app:** <https://aat-c3-week-3-proposal-app-five.vercel.app>
 
-## Local setup
+Built by Atim Edubio for Week 3 of the Koya AI Automation Developer Program.
 
-Requirements: Node.js 22+, npm 10+, and Docker Desktop. Keep the existing owner-managed `.env.local` untouched; it may contain hosted Supabase values. The Phase 3 launcher verifies the local Supabase API target before starting Next.js and supplies mock-only, process-scoped overrides.
+## Contents
 
-1. Start the configured isolated local Supabase stack if it is stopped. This repository expects API `http://127.0.0.1:55431`, Studio `http://127.0.0.1:55433`, and Mailpit `http://127.0.0.1:55434`.
-2. Apply pending local migrations without resetting data:
+- [How it works](#how-it-works)
+- [Features](#features)
+- [Roles and permissions](#roles-and-permissions)
+- [Technology](#technology)
+- [Run it locally](#run-it-locally)
+- [Environment variables](#environment-variables)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Project structure](#project-structure)
+- [Security and data rules](#security-and-data-rules)
+- [Current status and limitations](#current-status-and-limitations)
+- [Troubleshooting](#troubleshooting)
+- [Further documentation](#further-documentation)
+
+## How it works
+
+1. **Intake:** choose a client, enter the requirements and pricing, and attach supporting documents if you have them.
+2. **Generate:** Claude drafts ten proposal sections. You decide whether to use the draft.
+3. **Edit:** change the text yourself, or ask for a new version of one section.
+4. **Submit:** choose a reviewer. The version is then locked.
+5. **Review:** the assigned reviewer approves it, requests changes or rejects it. Changes are made in a new version, which needs a new review.
+6. **Deliver:** download the approved PDF, email it to the client, or record that you sent it another way.
+
+Each step is kept in the proposal's history.
+
+## Features
+
+- **Workspaces:** email sign-up, password reset, invitations, four roles and separate data for each workspace.
+- **Clients:** client records that can be assigned to a Sales Rep.
+- **Intake:** guided form with autosave and CSV import. Up to five supporting files (PDF, DOCX, TXT or Markdown), 10 MB each.
+- **Pricing:** amounts are read from the intake and documents, and totals are calculated by the server. The author is asked only when something is missing or conflicting.
+- **AI editor:** full drafts, single-section regeneration, section versions and warnings about missing or unsupported information.
+- **Safe editing:** one active editor at a time, with protection against overwriting newer work.
+- **Independent review:** the author must choose the reviewer. Reviewers decide section by section, and requested changes are tracked until they are addressed.
+- **PDF and email:** branded PDFs built from the exact approved version, sent through Gmail SMTP.
+- **Notifications:** emails for client assignments, submissions, reviewer changes and decisions.
+- **Oversight:** dashboard, proposal history, audit log, AI usage and budget limits, and an operations page for failed jobs.
+- **Duplicate intake:** start a new draft from an existing proposal's intake and pricing.
+
+## Roles and permissions
+
+| Action | Owner | Admin | Sales Manager | Sales Rep |
+|---|:---:|:---:|:---:|:---:|
+| View all workspace proposals | Yes | Yes | Yes | Own only |
+| Edit and submit proposals they own | Yes | Yes | Yes | Yes |
+| Review a proposal assigned to them | Yes | No | Yes | No |
+| Reassign a reviewer or proposal owner | Yes | Yes | No | No |
+| Assign clients to Sales Reps | Yes | Yes | Yes | No |
+| Download or email an approved proposal | Yes | Yes | Yes | Own only |
+| Manage team, settings and audit log | Yes | Yes | No | No |
+| View operations | Yes | Yes | Yes | No |
+
+Nobody can review a proposal they created, own or contributed to. These rules are enforced by the server and database, not only by the interface.
+
+## Technology
+
+| Area | Tool |
+|---|---|
+| Web app and API | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
+| Sign-in, database and file storage | Supabase (Auth, PostgreSQL with row-level security, private Storage) |
+| AI | Anthropic Claude, called only from the server |
+| Background jobs | Inngest |
+| PDF and email | PDFKit, Nodemailer with Gmail SMTP |
+| Validation | Zod |
+| Hosting and CI | Vercel, GitHub Actions |
+
+## Run it locally
+
+Local runs use synthetic AI responses, so they cost nothing and need no Anthropic key.
+
+### Requirements
+
+- Node.js 22 or later, with npm
+- Docker Desktop, running
+- Windows PowerShell, which the local scripts use
+
+### Steps
+
+1. Clone the repository and install its packages:
 
    ```powershell
+   git clone https://github.com/Atim-01/aat-c3-week-3-proposal-app.git
+   cd aat-c3-week-3-proposal-app
+   npm.cmd ci
+   ```
+
+2. Start the local Supabase stack, then apply any pending migrations:
+
+   ```powershell
+   npm.cmd --cache .npm-cache exec --yes --package supabase@3.8.0 -- supabase start
    npm.cmd --cache .npm-cache exec --yes --package supabase@3.8.0 -- supabase migration up
    ```
 
-   Before running that command, verify `supabase status --output json` reports API `http://127.0.0.1:55431`. Do not add `--remote`.
-3. In one terminal, start the application:
+   Do not add `--remote`; that targets the hosted database.
+
+3. Start the app:
 
    ```powershell
    npm.cmd run dev:phase3:local
    ```
 
-   It opens at `http://127.0.0.1:3001`. The launcher sets `AI_PROVIDER=mock`, `INNGEST_DEV=1`, `APP_URL=http://127.0.0.1:3001`, and local Supabase credentials in the child process only. It stops if the local API target differs.
-4. In a second terminal, start the local Inngest Dev Server:
+   The script confirms that it is using the local database and sets the local values itself. You do not need an `.env.local` file, and an existing one is not changed.
+
+4. In a second terminal, start the background jobs:
 
    ```powershell
    npm.cmd run inngest:dev
    ```
 
-   Inngest is local at `http://127.0.0.1:8288`; the command uses the SDK endpoint at port 3001. It must not send local events to Inngest Cloud.
+5. Open <http://127.0.0.1:3001>, register, and open the confirmation email in Mailpit at <http://127.0.0.1:55434>. Then create a workspace.
 
-See [the Phase 3 setup and validation runbook](docs/phase3-setup-and-validation.md) for migration replay, operation recovery, browser checks and limitations.
+To try the review step, invite a second account as a Sales Manager. Authors cannot approve their own work.
 
-## Providers and safety
+### Local addresses
 
-Local, CI and test runs use a deterministic synthetic provider. The visible editor identifies mock output as synthetic. Mock usage is not a Claude charge. Production mode does not fall back to mock: it requires server-only Anthropic configuration, an approved model ID, database-enforced budgets and the signed Inngest endpoint. No real Anthropic request was made for this phase. Real-Claude acceptance evidence remains pending separate owner approval.
+| Service | Address |
+|---|---|
+| App | <http://127.0.0.1:3001> |
+| Supabase API | <http://127.0.0.1:55431> |
+| Supabase Studio | <http://127.0.0.1:55433> |
+| Mailpit (local email inbox) | <http://127.0.0.1:55434> |
+| Inngest | <http://127.0.0.1:8288> |
 
-Inngest event bodies contain only generation operation IDs. The database stores the operation, outbox, usage record and candidate separately. Candidate acceptance is explicit and checks membership, proposal owner, current version, editing lease, fencing token, revision, owner epoch and context fingerprint. Canonical pricing, timeline labeling and terms are application-controlled.
+The `*:phase5:local` scripts use a separate test stack. See the [Phase 5 setup guide](docs/phase5-setup-and-validation.md).
 
-Hosted migrations have not been applied for Phase 3. Do not use `supabase migration up --remote`, `supabase db push`, deploy, or create paid resources from this checkout without explicit owner authorization. No email delivery is enabled by Phase 3.
+## Environment variables
 
-## Phase 4 local review and PDF validation
+The local script above sets what it needs. For a hosted deployment, use [.env.example](.env.example) as the template and store the values in the hosting provider. Never commit real values.
 
-Phase 4 adds independent review, immutable submitted versions, explicit revision creation, and a server-rendered private PDF artifact. The compact review and export controls use the existing interface. The PDF uses PDFKit 0.21.0 with the bundled Hanken Grotesk and Inter fonts; it is generated from the frozen snapshot and canonical pricing. Export does not send email or release a proposal to a client.
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase project address and public key |
+| `SUPABASE_SECRET_KEY` | Supabase server key. **Secret** |
+| `APP_URL` | Public address of the app, used in links |
+| `AI_PROVIDER` | `mock` for synthetic responses, `anthropic` for real Claude calls |
+| `ANTHROPIC_API_KEY` | Claude key. **Secret** |
+| `CLAUDE_MODEL_ID` | Claude model to use |
+| `CLAUDE_MAX_INPUT_TOKENS`, `CLAUDE_MAX_OUTPUT_TOKENS`, `CLAUDE_TIMEOUT_MS` | Limits for each request |
+| `CLAUDE_INPUT_PRICE_MICROS_PER_MILLION`, `CLAUDE_OUTPUT_PRICE_MICROS_PER_MILLION` | Model prices, used for budget tracking |
+| `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` | Background job keys. **Secret** |
+| `APP_INNGEST_EVENT_KEY`, `APP_INNGEST_SIGNING_KEY` | Optional replacements for the two keys above. **Secret** |
+| `INNGEST_DEV` | `1` for local development only; leave unset in production |
+| `EMAIL_ENABLED` | `true` to send real email |
+| `PHASE5_EMAIL_PROVIDER` | `smtp` for real proposal email, `mock` for tests, `disabled` for none |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `EMAIL_FROM` | Email server and sender |
+| `SMTP_PASSWORD` | Email password or app password. **Secret** |
 
-Use `npm.cmd run build:phase4:local` for the optimized build with process-only settings after it verifies the owner-local Supabase target. `npm.cmd run test:phase4:unit` runs deterministic PDF validation. `npm.cmd run test:phase4:integration` uses only the dedicated disposable Supabase project `proposal-platform-phase3-replay-20261230` at `127.0.0.1:57141`; it verifies that identity before any writes and resets only that disposable stack. It performs Phase 1–4 replay and synthetic regression checks. Never point that destructive test command at the owner stack or a hosted project.
+Real Claude calls also need AI budgets to be configured in the database. If Claude is not configured in production, generation shows an error; it never falls back to synthetic text.
 
-See [the Phase 4 setup and validation runbook](docs/phase4-setup-and-validation.md) for the local approval flow, artifact recovery, migration fingerprints, and actual test evidence. Hosted Phase 3 and Phase 4 migrations still require separate review and owner approval.
+## Testing
 
-## Phase 5 local delivery and operations
-
-Phase 5 keeps the existing interface and adds a frozen recipient/message snapshot, explicit external-delivery recording, a durable email intent/outbox/worker path, safe unknown-outcome resolution, and a role-scoped operations view. Local runs keep the synthetic mock provider. Production proposal email can use Gmail SMTP through Nodemailer when `EMAIL_ENABLED=true` and `PHASE5_EMAIL_PROVIDER=smtp`. Workspace invitation emails reuse that same Gmail SMTP configuration. Invitation and proposal SMTP messages share one branded HTML layout and keep the original plain-text content as the text alternative. Export/download does not release a proposal. A proposal becomes `released` only after provider acceptance or an authorized, explicitly confirmed external-delivery record. SMTP acceptance is recorded as Sent and is not proof of client receipt. Supabase authentication emails are unchanged.
-
-Workflow notifications reuse the same Gmail SMTP settings and branded layout. After a successful assignment, submission, resubmission, reviewer reassignment, or review decision, the application emails the newly assigned Sales Rep, assigned reviewer, or proposal creator. Duplicate sends and self-notifications are skipped. Email failure does not undo the workflow action. Manual client proposal delivery is unchanged. Apply the additive local migration `20270102030000_workflow_email_notifications.sql` before using this flow. Hosted databases are not migrated without owner approval.
-
-The dedicated Phase 5 test stack is `proposal-platform-phase5-replay-20261231` at Supabase API `http://127.0.0.1:57341`, database port `57342`, browser app `http://localhost:3002`, and local Inngest `http://127.0.0.1:8289`. Its guarded script verifies the project ID, active API/database target, Docker label, all 16 prior migration fingerprints and exact 22-migration replay before synthetic writes. It resets only that named disposable project.
-
-```powershell
-npm.cmd run test:phase5:unit
-npm.cmd run test:phase5:integration
-npm.cmd run build:phase5:local
-```
-
-Required production SMTP variables: `EMAIL_ENABLED`, `PHASE5_EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `EMAIL_FROM`. Keep `EMAIL_ENABLED=false` until those values are configured.
-
-Use `npm.cmd run dev:phase5:local` to start the existing app on port 3002 with process-only local Supabase settings, mock AI, local Inngest and live email disabled. Open `http://localhost:3002`. In a second terminal run `npm.cmd run inngest:dev:phase5`. Both commands fail closed if the isolated Supabase identity/target or app ports are wrong. They do not read or replace `.env.local`. Supabase, Inngest and Mailpit stay on their existing `127.0.0.1` ports.
-
-See [the Phase 5 setup and validation runbook](docs/phase5-setup-and-validation.md), [the hosted and final-release gates](docs/phase5-hosted-and-release-validation.md), and [the T01–T07 / edge-case evidence matrix](docs/phase5-evidence-matrix.md). Phase 5 is a local implementation checkpoint, not deployed acceptance. No hosted Phase 3–5 migrations, real Claude request, real email, Inngest Cloud event, or deployment is included.
-
-## Duplicate intake
-
-A readable proposal can be duplicated from the proposal list or workspace. Duplication copies the saved intake and verified pricing into a new independent draft owned by the person who duplicated it. The default title is `{title} (copy)`. Generated proposal text, supporting files, review, approval, PDF and delivery stay on the original. The new draft starts at version 1, revision 0, with an empty proposal document.
-
-The Duplicate intake control follows the current create UI and is hidden for administrators. The database still requires a readable source, an active usable client, and a valid committed intake/commercial payload. Apply the additive local migrations `20270101200000_duplicate_proposal_intake.sql` and `20270101201000_duplicate_proposal_intake_qualify.sql` before using this flow. Hosted databases are not migrated without owner approval.
-
-## Client assignment
-
-Owners, admins and sales managers can assign an existing client to an active Sales Rep in the same workspace from the Create Client and Edit Client forms. Sales Reps can see clients they created or are assigned to, and they can start proposals for those clients. Existing client records stay unassigned until someone with assignment permission chooses a Sales Rep. Apply the additive local migration `20270102020000_client_sales_rep_assignment.sql` before using this flow. Hosted databases are not migrated without owner approval.
-
-## Workspace generation reservation
-
-Saving a workspace monthly AI cap now copies the already configured project per-operation reservation onto that workspace when the workspace reservation is still unset. New workspaces inherit the same project value. Monthly caps, project caps and the generation budget check are unchanged. Apply the additive migration `20270102040000_inherit_workspace_operation_budget.sql` before using this flow. The hosted production database received this migration after owner approval.
-
-## Pricing and commercial terms
-
-Intake pricing notes and included supporting documents are read automatically. When the extracted amounts, totals, payment schedule and validity agree, those values are saved and shown without an extra confirmation step. The salesperson is asked to intervene only when sources disagree, or when a required amount, payment schedule or validity period is missing. Investment and Terms keep the same section-version controls as the other proposal sections. Apply the additive local migrations `20270102050000_section_versions_and_commercial_terms.sql` and `20270102060000_select_refreshed_commercial_sections.sql` before using this flow. Hosted databases are not migrated without owner approval.
-
-## Validation commands
+Automated tests never call Claude or send real email.
 
 ```powershell
+# Code checks
 npm.cmd run lint
 npm.cmd run typecheck
-npm.cmd run build:phase3:local
-npm.cmd run test:phase3:unit
-node --conditions=react-server --import tsx --test tests/unit/commercial-editor.test.ts
-npm.cmd run test:phase4:unit
-npm.cmd run test:phase5:unit
-npm.cmd run test:workflow-notifications
-npm.cmd run test:phase2:recovery
-npm.cmd run test:duplicate-proposal
-git diff --check
+
+# All unit tests
+node --conditions=react-server --import tsx --test tests/unit/*.test.ts tests/unit/*.test.mjs
 ```
 
-Phase 3 migration replay and authenticated integration tests use a separate disposable local Supabase project with a unique project ID and port range. They do not reset the existing owner local project. Actual completed and blocked checks are recorded in the progress log and runbook.
+These integration tests need the local Supabase stack. They undo their own changes:
+
+```powershell
+node tests/integration/reviewer-assignment.mjs
+node tests/integration/section-review-drafts.mjs
+node tests/integration/revision-change-requests.mjs
+node tests/integration/proposal-delivery.mjs
+node tests/integration/optional-supporting-documents.mjs
+node tests/integration/attention-acknowledgements.mjs
+```
+
+To make a production build against the local stack, run `npm.cmd run build:phase3:local`.
+
+> **Warning:** `test:phase3:integration`, `test:phase4:integration` and `test:phase5:integration` reset their own dedicated test databases. Read the matching setup guide first, and never point them at another database.
+
+GitHub Actions runs lint, type checks, selected unit tests and a production build on every push to `main` and every pull request.
+
+## Deployment
+
+The app runs on Vercel, and a push to `main` deploys to production. For a new environment:
+
+1. Create a Supabase project, link it with the Supabase CLI, and apply `supabase/migrations/`.
+2. Add the app's address and its `/auth/callback` path to the allowed redirect URLs in Supabase Auth.
+3. Create a Vercel project from this repository and add the environment variables.
+4. Connect Inngest to `https://<your-app>/api/inngest`.
+5. Configure the AI budgets, then turn on real Claude calls and email when you are ready.
+
+Preview database changes with `supabase db push --dry-run` before applying them. Production migrations and other production changes need the project owner's approval.
+
+## Project structure
+
+```text
+src/app/              Pages and API routes
+src/components/       Shared interface components
+src/lib/              Business logic: AI, proposals, PDF, email, jobs, files
+supabase/migrations/  Database schema, permissions and functions
+supabase/templates/   Sign-in email templates
+tests/                Unit and integration tests
+scripts/              Local setup, build and test scripts
+docs/                 Specifications, setup guides and progress log
+requirements/         Original Koya brief and templates
+```
+
+## Security and data rules
+
+- Workspaces cannot see each other's data. The database enforces this with row-level security.
+- Submitted versions cannot be edited, and an approval applies only to the exact version reviewed.
+- Files and PDFs are private, and every download is permission-checked.
+- Uploaded documents and AI output are treated as untrusted content, not instructions.
+- AI text cannot change confirmed prices.
+- AI spending is limited by workspace and project budgets.
+- If the result of an email or AI request is unknown, it is not retried automatically. This avoids duplicate sends and charges.
+
+To report a security problem, contact the project owner privately instead of opening a public issue.
+
+## Current status and limitations
+
+As of 2 January 2027, the app is live with all 47 database migrations applied. Real Claude generation, notification email and proposal email have all been used in production.
+
+- Some required scenarios and edge cases still lack full production evidence. The [evidence matrix](docs/phase5-evidence-matrix.md) dates from 31 December 2026; the [progress log](docs/04-implementation-progress.md) has later results.
+- There is no automated browser test suite. Browser checks so far were run separately.
+- "Sent" means the email server accepted the message, not that the client received it.
+- Scanned documents without readable text cannot be used. Upload a text-based version.
+- Reloading a first draft before submission clears the chosen reviewer, so choose again.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| PowerShell blocks `npm` | Use `npm.cmd`, as shown above. |
+| The local script stops before starting | Check that Docker Desktop and the local Supabase stack are running. |
+| No confirmation email locally | Look in Mailpit at <http://127.0.0.1:55434>. |
+| Generation or PDF stays queued | Check that `npm.cmd run inngest:dev` is running. |
+| No reviewer is listed | Add an active Owner or Sales Manager who has not worked on the proposal. |
+| The draft is read-only | Another session may be editing it. Only the assigned owner can take over. |
+
+## Further documentation
+
+- [Product requirements](docs/01-product-requirements.html), [technical architecture](docs/02-technical-architecture.html) and [UI/UX design](docs/03-ui-ux-design.html)
+- [Progress log and test evidence](docs/04-implementation-progress.md)
+- Setup guides: [Phase 3, AI generation](docs/phase3-setup-and-validation.md), [Phase 4, review and PDF](docs/phase4-setup-and-validation.md) and [Phase 5, delivery](docs/phase5-setup-and-validation.md)
+- [Original Koya brief](requirements/PRD.md)
+- [Instructions for coding agents](AGENTS.md)
