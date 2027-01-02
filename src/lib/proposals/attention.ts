@@ -1,6 +1,11 @@
+import { STEP_FIELD_KEYS, STEP_REQUIRED_FIELDS } from "@/lib/intake/steps";
 import { commercialTermsResolved } from "@/lib/proposals/canonical-sections";
+import { analyzePricingNotes, fixedTotalMinor } from "@/lib/proposals/commercial-presentation";
 
 export type AttentionAction = "intake" | "pricing" | "terms" | "timeline" | "sources" | "contact";
+
+/** Where the edit or view action leads: an intake field, or a section in the editor. */
+export type AttentionTarget = { step: number; field: string } | { section: string };
 
 export type AttentionItem = {
   id: string;
@@ -8,7 +13,16 @@ export type AttentionItem = {
   detail: string;
   action: AttentionAction;
   actionLabel: string;
+  target: AttentionTarget;
+  /** Missing required details and financial discrepancies must be corrected and cannot be acknowledged. */
+  required: boolean;
+  keepLabel: "Keep as is" | "Looks good";
+  /** Changes whenever the wording of the warning or the content it refers to changes. */
+  fingerprint: string;
 };
+
+type NewItem = Omit<AttentionItem, "required" | "keepLabel" | "fingerprint"> & { required?: boolean; keepLabel?: AttentionItem["keepLabel"]; content: string };
+type SectionBody = { key: string; body: string };
 
 type GapLike = { field?: string; kind?: string; message?: string; severity?: string };
 
@@ -29,22 +43,76 @@ function sectionGapResolved(message: string, body: string | undefined): boolean 
   return Boolean(claims && body !== undefined && !claims.some((claim) => body.includes(claim)));
 }
 
+/** cyrb53: a short, stable content fingerprint. It is not used for security. */
+function fingerprintOf(text: string): string {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(16).padStart(14, "0");
+}
+
+const COMMON_WORDS = new Set(["about", "before", "client", "confirm", "confirmed", "details", "proposal", "provided", "section", "should", "supplied", "their", "these", "this", "where", "which", "with"]);
+const OPEN_WORDING = /\b(?:to be (?:confirmed|agreed|determined)|(?:will|should|must|needs? to) be (?:confirmed|agreed)|subject to (?:confirmation|agreement)|not (?:yet )?(?:been )?confirmed|unconfirmed)\b/i;
+const ASKS_TO_CONFIRM = /\b(?:confirm|unconfirmed|missing|not (?:been |yet )*(?:supplied|provided|specified|confirmed|stated))\b/i;
+
+function keywords(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(/[a-z]{5,}/g) ?? []).filter((word) => !COMMON_WORDS.has(word)).map((word) => word.replace(/s$/, "")));
+}
+
+function overlap(message: Set<string>, text: string): number {
+  const words = keywords(text);
+  return [...message].filter((word) => words.has(word)).length;
+}
+
+/** True when the generated text already carries the caution the warning asks for. */
+function wordingSatisfies(message: string, sections: SectionBody[]): boolean {
+  const sentences = sections.flatMap((section) => section.body.split(/(?<=[.!?])\s+|\n+/));
+  const words = keywords(message);
+  if (/\btargets?\b/i.test(message) && /\bnot (?:a )?(?:guarantee|commitment|promise)/i.test(message)) {
+    const promised = sentences.some((sentence) => /\bguarantee/i.test(sentence) && !/\b(?:not|no|never|without|cannot)\b/i.test(sentence));
+    return !promised && sentences.some((sentence) => /\btargets?\b/i.test(sentence) && overlap(words, sentence) >= 2);
+  }
+  return ASKS_TO_CONFIRM.test(message) && sentences.some((sentence) => OPEN_WORDING.test(sentence) && overlap(words, sentence) >= 2);
+}
+
+function closestSection(message: string, sections: SectionBody[]): SectionBody {
+  const words = keywords(message);
+  let best = sections.find((section) => section.key === "executive_summary") ?? { key: "executive_summary", body: "" };
+  let score = 0;
+  for (const section of sections) {
+    const next = overlap(words, section.body);
+    if (next > score) { best = section; score = next; }
+  }
+  return best;
+}
+
+/** Hides advisory warnings the owner kept, until the content behind them changes. */
+export function openAttentionItems(items: AttentionItem[], acknowledged: Record<string, string>): AttentionItem[] {
+  return items.filter((item) => item.required || acknowledged[item.id] !== item.fingerprint);
+}
+
 export function attentionItems(input: {
   gaps?: GapLike[];
   warnings?: string[];
   commercial?: Record<string, unknown> | null;
   intake?: Record<string, unknown> | null;
-  sections?: { key: string; body: string }[];
+  sections?: SectionBody[];
   extractionConflicts?: { field: string; message: string }[];
   extractionReady?: boolean;
 }): AttentionItem[] {
   const items: AttentionItem[] = [];
   const seen = new Set<string>();
-  const add = (item: AttentionItem) => {
+  const add = ({ content, ...item }: NewItem) => {
     const keys = [item.id, item.detail.toLowerCase()];
     if (keys.some((key) => seen.has(key))) return;
     keys.forEach((key) => seen.add(key));
-    items.push(item);
+    items.push({ required: false, keepLabel: "Keep as is", ...item, fingerprint: fingerprintOf(`${item.id}\n${item.detail}\n${clean(content)}`) });
   };
 
   const commercial = input.commercial ?? {};
@@ -59,28 +127,40 @@ export function attentionItems(input: {
     if (conflict.field === "validity_days") return !hasValidity;
     return true;
   });
+  const sections = input.sections ?? [];
+  const current = (field: string) => String(input.intake?.[field] ?? "").trim();
+  const price = [kind, commercial.currency, fixedTotalMinor(commercial), commercial.minimum_minor, commercial.maximum_minor].map((value) => String(value ?? "")).join("|");
   const contested = new Set(conflicts.map((conflict) => conflict.field));
 
   for (const conflict of conflicts) {
     const title = conflict.field === "proposed_timeline" ? "Timelines do not match" : conflict.field === "payment_schedule" ? "Payment schedules do not match" : conflict.field === "validity_days" ? "Validity periods do not match" : conflict.field === "currency" ? "Currencies do not match" : "Prices do not match";
-    add({ id: `conflict-${conflict.field}`, title, detail: clean(conflict.message), action: conflict.field === "proposed_timeline" ? "timeline" : "pricing", actionLabel: "Review details" });
+    const timelineConflict = conflict.field === "proposed_timeline";
+    add({
+      id: `conflict-${conflict.field}`, title, detail: clean(conflict.message), action: timelineConflict ? "timeline" : "pricing",
+      actionLabel: timelineConflict ? "Edit timeline" : conflict.field === "payment_schedule" ? "Edit payment schedule" : conflict.field === "validity_days" ? "Edit validity" : conflict.field === "currency" ? "Edit currency" : "Edit pricing",
+      target: { step: 3, field: conflict.field === "estimated_pricing" ? "investment" : conflict.field },
+      required: conflict.field === "estimated_pricing" || conflict.field === "currency" || conflict.field === "payment_schedule",
+      content: timelineConflict ? current("proposed_timeline") : price,
+    });
+  }
+  for (const gap of analyzePricingNotes(current("estimated_pricing"), commercial)) {
+    if (gap.kind === "conflict") add({ id: "pricing-mismatch", title: "Pricing notes do not match the saved price", detail: gap.message, action: "pricing", actionLabel: "Edit pricing notes", target: { step: 3, field: "estimated_pricing" }, required: true, content: price });
   }
   if (!priced && !contested.has("estimated_pricing") && !contested.has("currency")) {
-    add({ id: "pricing", title: "Add the missing investment amount", detail: "No saved investment amount is available yet. Add only the missing pricing details.", action: "pricing", actionLabel: "Open pricing" });
+    add({ id: "pricing", title: "Add the missing investment amount", detail: "No saved investment amount is available yet. Add only the missing pricing details.", action: "pricing", actionLabel: "Edit pricing", target: { step: 3, field: "investment" }, content: `${price}|${current("estimated_pricing")}` });
   }
   if (priced && !hasSchedule && !contested.has("payment_schedule")) {
-    add({ id: "payment", title: "Add the missing payment schedule", detail: "Add the payment milestones. Amounts are calculated from the saved total.", action: "terms", actionLabel: "Add payment schedule" });
+    add({ id: "payment", title: "Add the missing payment schedule", detail: "Add the payment milestones. Amounts are calculated from the saved total.", action: "terms", actionLabel: "Edit payment schedule", target: { step: 3, field: "payment_schedule" }, content: price });
   }
   if (priced && !hasValidity && !contested.has("validity_days")) {
-    add({ id: "validity", title: "Add the missing proposal validity", detail: "Set how many days this proposal remains valid.", action: "terms", actionLabel: "Add validity" });
+    add({ id: "validity", title: "Add the missing proposal validity", detail: "Set how many days this proposal remains valid.", action: "terms", actionLabel: "Edit validity", target: { step: 3, field: "validity_days" }, content: price });
   }
 
-  const timeline = String(input.intake?.proposed_timeline ?? "").trim();
-  if (!timeline || /^(tbd|to be confirmed|not confirmed|to be determined)$/i.test(timeline)) {
-    add({ id: "timeline", title: "Confirm the delivery timeline", detail: "Enter the expected duration or mark it as still to be confirmed.", action: "timeline", actionLabel: "Open timeline" });
+  // A timeline marked as unconfirmed is already worded that way in the proposal.
+  if (!current("proposed_timeline")) {
+    add({ id: "timeline", title: "Confirm the delivery timeline", detail: "Enter the expected duration or mark it as still to be confirmed.", action: "timeline", actionLabel: "Edit timeline", target: { step: 3, field: "proposed_timeline" }, required: true, content: "" });
   }
 
-  const current = (field: string) => String(input.intake?.[field] ?? "").trim();
   for (const gap of input.gaps ?? []) {
     const field = String(gap.field ?? "").replace(/^contact_name$/, "client_name");
     const message = clean(String(gap.message ?? ""));
@@ -89,21 +169,30 @@ export function attentionItems(input: {
     if (field === "client_name" && current(field) && current(field).toLowerCase() !== current("company_name").toLowerCase()) continue;
     if (field === "salesperson_name" && current(field) && !message.includes(current(field))) continue;
     if (field.startsWith("section:") && sectionGapResolved(message, input.sections?.find((section) => section.key === field.slice(8))?.body)) continue;
-    const action: AttentionAction = field.includes("file") || field.includes("source") ? "sources" : "intake";
-    add({
-      id: `gap-${field || message}`,
-      title: FIELD_TITLES[field] ?? (field.startsWith("section:") ? `Review the ${field.slice(8).replaceAll("_", " ")} section` : "Check a proposal detail"),
-      detail: message,
-      action,
-      actionLabel: action === "sources" ? "View documents" : "Open intake",
-    });
+    const step = [1, 2, 3].find((number) => (STEP_FIELD_KEYS[number] as string[]).includes(field));
+    const documents = field.includes("file") || field.includes("source");
+    if (!step && !documents && gap.kind !== "conflict" && wordingSatisfies(message, sections)) continue;
+    const id = `gap-${/^[a-z0-9_:-]{1,100}$/i.test(field) ? field : fingerprintOf(field || message)}`;
+    if (step || documents) {
+      add({
+        id, title: FIELD_TITLES[field] ?? "Check a proposal detail", detail: message, action: documents ? "sources" : "intake",
+        actionLabel: documents ? "View documents" : `Edit ${FIELD_TITLES[field]?.replace(/^(?:Check|Complete) the /, "") ?? "intake"}`,
+        target: documents ? { step: 4, field: "documents" } : { step: step!, field }, content: documents ? "" : current(field),
+        required: Boolean(step && !current(field) && (STEP_REQUIRED_FIELDS[step] as string[]).includes(field)),
+      });
+      continue;
+    }
+    const named = field.startsWith("section:") ? sections.find((section) => section.key === field.slice(8)) ?? { key: field.slice(8), body: "" } : closestSection(message, sections);
+    add({ id, title: field.startsWith("section:") ? `Review the ${named.key.replaceAll("_", " ")} section` : "Check a proposal detail", detail: message, action: "intake", actionLabel: "View section", target: { section: named.key }, keepLabel: "Looks good", content: named.body });
   }
 
   for (const warning of input.warnings ?? []) {
     const message = clean(warning);
     if (!message || INTERNAL.test(message) || /human fact checking/i.test(message)) continue;
     if (COMMERCIAL_TEXT.test(message) && commercialTermsResolved(commercial) && !conflicts.length) continue;
-    add({ id: `warning-${message}`, title: "Review generated wording", detail: message, action: "intake", actionLabel: "Open intake" });
+    if (wordingSatisfies(message, sections)) continue;
+    const section = closestSection(message, sections);
+    add({ id: `warning-${fingerprintOf(message)}`, title: "Review generated wording", detail: message, action: "intake", actionLabel: "View section", target: { section: section.key }, keepLabel: "Looks good", content: section.body });
   }
 
   return items;

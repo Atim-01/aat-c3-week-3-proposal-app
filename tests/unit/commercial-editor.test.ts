@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { extractCommercialFacts, commercialFromExtraction, canAutoApplyExtraction } from "../../src/lib/proposals/commercial-extract";
 import { autoAppliedCommercial, extractFromDraft, sectionBodiesFromDraft } from "../../src/lib/proposals/commercial-apply";
 import { commercialSectionsStale, formatCanonicalInvestment, formatCanonicalTerms, paymentAmounts, sectionView } from "../../src/lib/proposals/canonical-sections";
-import { attentionItems } from "../../src/lib/proposals/attention";
+import { attentionItems, openAttentionItems } from "../../src/lib/proposals/attention";
 import { resolvedClientContactName, resolvedSalespersonName, shouldPrefillClientContact } from "../../src/lib/proposals/identity";
 import { sharedCommercialSchema } from "../../src/lib/proposals/commercial-schema";
 
@@ -239,7 +239,8 @@ test("resolved and repeated warnings disappear while open ones stay", () => {
   const warnings = ["The offer is valid for 30 days from issue.", "These are targets.", "These are targets."];
   const intake = { ...kora.intake, company_name: "Kora Pantry Ltd", client_name: "Kora Pantry Ltd", salesperson_name: "Sales _Rep", project_scope: "Two routes" };
   const open = attentionItems({ gaps, warnings, commercial, intake, sections: [{ key: "scope", body: "Uplift of 99%" }] });
-  assert.deepEqual(open.map((item) => item.id), ["gap-client_name", "gap-salesperson_name", "gap-section:scope", "warning-These are targets."]);
+  assert.deepEqual(open.map((item) => item.id), ["gap-client_name", "gap-salesperson_name", "gap-section:scope", open[3]!.id]);
+  assert.equal(open[3]!.detail, "These are targets.");
   const resolved = attentionItems({ gaps, commercial, intake: { ...intake, client_name: "Amaka Okafor", salesperson_name: "Ada Obi" }, sections: [{ key: "scope", body: "Two routes" }] });
   assert.deepEqual(resolved, []);
 });
@@ -248,4 +249,69 @@ test("undecided pricing never shows AI-written amounts as the investment", () =>
   const view = sectionView("investment", "The fee is NGN 900.00", tbd);
   assert.ok(view.type === "investment");
   assert.match(view.view.notes.join(" "), /To be determined/);
+});
+
+const fixedPrice = { kind: "fixed", currency: "NGN", items: [{ description: "Pilot", quantity: 1, unit_price_minor: "240000000" }], discount_minor: "0", tax_bps: 0 };
+
+test("each advisory warning leads to its own field or section and can be kept", () => {
+  const items = attentionItems({
+    gaps: [
+      { field: "contact_name", kind: "conflict", message: "The client contact is recorded as the company." },
+      { field: "section:scope", kind: "unsupported", message: "Review unsupported numeric claim(s): 99%." },
+    ],
+    warnings: ["Dispatch coverage at weekends was inferred."],
+    commercial: fixedPrice,
+    intake: { company_name: "Kora", client_name: "Kora", proposed_timeline: "TBD" },
+    sections: [{ key: "scope", body: "Uplift of 99%" }, { key: "solution", body: "Dispatch coverage includes weekends." }],
+  });
+  assert.deepEqual(items.map((item) => [item.target, item.actionLabel, item.keepLabel, item.required]), [
+    [{ step: 3, field: "payment_schedule" }, "Edit payment schedule", "Keep as is", false],
+    [{ step: 3, field: "validity_days" }, "Edit validity", "Keep as is", false],
+    [{ step: 1, field: "client_name" }, "Edit client contact", "Keep as is", false],
+    [{ section: "scope" }, "View section", "Looks good", false],
+    [{ section: "solution" }, "View section", "Looks good", false],
+  ]);
+  for (const item of items) assert.match(item.id, /^[A-Za-z0-9_:-]{1,120}$/);
+});
+
+test("a kept warning stays hidden until its content changes", () => {
+  const read = (body: string, name = "Sales _Rep") => attentionItems({
+    gaps: [{ field: "salesperson_name", kind: "unsupported", message: "The name 'Sales _Rep' appears to be a placeholder." }],
+    warnings: ["Dispatch coverage at weekends was inferred."], commercial: { ...fixedPrice, payment_schedule: [{ percent: 100, label: "Full" }], validity_days: 30 },
+    intake: { salesperson_name: name, proposed_timeline: "6 weeks" }, sections: [{ key: "solution", body }],
+  });
+  const first = read("Dispatch coverage includes weekends.");
+  const kept = Object.fromEntries(first.map((item) => [item.id, item.fingerprint]));
+  assert.equal(first.length, 2);
+  for (const item of first) assert.match(item.fingerprint, /^[0-9a-f]{14}$/);
+  assert.deepEqual(openAttentionItems(read("Dispatch coverage includes weekends."), kept), []);
+  assert.deepEqual(openAttentionItems(read("Dispatch coverage includes weekends and holidays."), kept).map((item) => item.target), [{ section: "solution" }]);
+  assert.equal(read("Dispatch coverage includes weekends.", "Ada Obi").length, 1, "a corrected name clears its warning");
+});
+
+test("missing required details and price discrepancies cannot be kept", () => {
+  const items = attentionItems({
+    gaps: [{ field: "project_scope", kind: "missing", message: "Confirm project scope." }],
+    commercial: fixedPrice, intake: { estimated_pricing: "Total NGN 3,000,000", proposed_timeline: "" },
+  });
+  const required = items.filter((item) => item.required);
+  assert.deepEqual(required.map((item) => item.target), [{ step: 3, field: "estimated_pricing" }, { step: 3, field: "proposed_timeline" }, { step: 2, field: "project_scope" }]);
+  const kept = Object.fromEntries(items.map((item) => [item.id, item.fingerprint]));
+  assert.deepEqual(openAttentionItems(items, kept), required);
+  const corrected = attentionItems({ commercial: fixedPrice, intake: { estimated_pricing: "Total NGN 2,400,000", proposed_timeline: "6 weeks" } });
+  assert.equal(corrected.some((item) => item.required), false);
+  const conflicting = attentionItems({ commercial: { kind: "tbd", currency: "NGN" }, intake: { proposed_timeline: "6 weeks" }, extractionConflicts: [{ field: "estimated_pricing", message: "Two totals were found." }, { field: "validity_days", message: "Two periods were found." }] });
+  assert.deepEqual(conflicting.map((item) => item.required), [true, false]);
+});
+
+test("warnings the generated wording already covers are not shown", () => {
+  const read = (body: string, warnings: string[], gaps: { field: string; kind: string; message: string }[] = []) => attentionItems({ warnings, gaps, commercial: { ...fixedPrice, payment_schedule: [{ percent: 100, label: "Full" }], validity_days: 30 }, intake: { proposed_timeline: "TBD" }, sections: [{ key: "objectives", body }] }).length;
+  const targets = "The on-time and complaint figures are pilot targets, not guarantees.";
+  assert.equal(read("The pilot targets an on-time rate of 92% and fewer complaints.", [targets]), 0);
+  assert.equal(read("We guarantee an on-time rate of 92% against pilot targets.", [targets]), 1);
+  assert.equal(read("On-time delivery will reach 92%.", [targets]), 1);
+  const vehicles = { field: "fleet", kind: "missing", message: "Confirm the number of delivery vehicles." };
+  assert.equal(read("The number of delivery vehicles is to be confirmed.", [], [vehicles]), 0);
+  assert.equal(read("Twelve delivery vehicles will be used.", [], [vehicles]), 1);
+  assert.equal(read("The number of delivery vehicles is to be confirmed.", [], [{ ...vehicles, kind: "conflict" }]), 1);
 });

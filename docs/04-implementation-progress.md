@@ -1393,7 +1393,7 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 
 **Implemented:** Only documents that are ready and included are used for generation, regeneration, commercial extraction and the frozen source list. No document state blocks generation, submission, approval, PDF export or delivery. A document that finishes processing during a generation stays excluded until the user includes it, so that generation does not become stale. Citations to another version's document or an unknown source are still refused; lease, independent reviewer, snapshot hash and approval checks are unchanged. This replaces the earlier rule that a revision must reattach its sources.
 
-**Migration:** `supabase/migrations/20270102070000_optional_supporting_documents.sql` (function bodies and one column comment). Applied locally only; hosted application needs owner authorization.
+**Migration:** `supabase/migrations/20270102070000_optional_supporting_documents.sql` (function bodies and one column comment). Applied locally and, with owner authorization on 2027-01-02, to hosted production.
 
 | Check | Result | Provider |
 |---|---|---|
@@ -1401,3 +1401,19 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 | All `tests/unit/*.test.ts` | Passed: 93/93 | Mock |
 | Typecheck, lint, production build | Passed; lint has 7 existing warnings | Not applicable |
 | Disposable Phase 3–5 replay suites, signed-in browser walkthrough, live Generate, live email | Not run | Not applicable |
+
+## Attention panel actions — 2027-01-02
+
+**Implemented:** Each advisory warning has an edit or view action that opens the exact intake field or editor section, scrolls to it and highlights it, plus "Keep as is" or "Looks good". Kept warnings are stored on the draft version with a fingerprint of the related content, so they return only when that content changes. Corrected warnings clear automatically. Warnings already covered by the generated wording, and a timeline explicitly marked unconfirmed, are no longer shown.
+
+**Safeguards:** Missing required details and price discrepancies cannot be kept. The submission API now refuses a saved price that contradicts the pricing notes, and unresolved price, currency or payment schedule conflicts between sources. This check runs in the application route, not in the database function. Keeping a warning needs the current editing lease, does not change the draft revision, and does not affect approval.
+
+**Migration:** `supabase/migrations/20270102080000_attention_acknowledgements.sql` adds one column and one lease-protected function, and stops model-written gaps on unrecognised fields from blocking submission.
+
+| Check | Result | Provider |
+|---|---|---|
+| All `tests/unit/*.test.ts` | Passed: 97/97 | Mock |
+| `tests/integration/attention-acknowledgements.mjs`, `optional-supporting-documents.mjs` (rolled back) | Passed | None |
+| Real draft editor in headless Chrome with stubbed network: navigation, highlight, keep, remount, content change | Passed | None |
+| Typecheck, lint, production build | Passed; lint has 7 existing warnings | Not applicable |
+| Signed-in walkthrough of the hosted site, live Generate, live email | Not run | Not applicable |

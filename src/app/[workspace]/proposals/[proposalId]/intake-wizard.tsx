@@ -79,7 +79,7 @@ export function IntakeWizard(props: {
     const error = fieldError(props.issues, key);
     const errorId = `${key}-error`;
     return (
-      <label>
+      <label data-field={key}>
         <span>{INTAKE_FIELD_LABELS[key]}{required.has(key) ? <> <span className="required-mark">*</span></> : null}</span>
         {type === "area"
           ? <textarea rows={4} disabled={props.disabled} value={props.intake[key] ?? ""} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} onChange={(event) => props.onIntake(key, event.target.value)} />
@@ -130,7 +130,7 @@ export function IntakeWizard(props: {
       {props.step === 3 && <div className="dialog-form">
         {field("proposed_timeline", "area")}
         {field("estimated_pricing", "area")}
-        <label>
+        <label data-field="currency">
           <span>Currency</span>
           <select disabled={props.disabled} value={SUPPORTED_CURRENCIES.includes(currency as typeof SUPPORTED_CURRENCIES[number]) ? currency : "USD"} onChange={(event) => props.onCommercial({ ...props.commercial, currency: event.target.value, kind: props.commercial.kind ?? "tbd", items: Array.isArray(props.commercial.items) ? props.commercial.items : [] })}>
             {SUPPORTED_CURRENCIES.map((item) => <option key={item}>{item}</option>)}
@@ -139,7 +139,7 @@ export function IntakeWizard(props: {
         {fieldError(props.issues, "currency") ? <span className="field-error" role="alert">{fieldError(props.issues, "currency")}</span> : null}
         <CommercialConfirm orgId={props.orgId} proposalId={props.proposalId} commercial={props.commercial} disabled={props.disabled} filesKey={props.files.map((file) => `${file.id}:${file.state}:${file.include_in_generation !== false}`).join("|")} onCommercial={props.onCommercial} />
       </div>}
-      {props.step === 4 && <div className="supporting-panel">
+      {props.step === 4 && <div className="supporting-panel" data-field="documents">
         <div className="supporting-heading">
           <h2>Supporting material (optional)</h2>
           <p className="form-hint">{occupyingAttachmentCount(props.files)} of 5 files</p>

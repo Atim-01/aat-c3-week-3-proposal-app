@@ -6,7 +6,8 @@ import { editorSourcesPanel, type EvidenceSource, type SourceFile } from "@/lib/
 import { formatCanonicalTimeline } from "@/lib/proposals/canonical-sections";
 import { FormattedText, SectionContent } from "./section-content";
 import { PromptComposer } from "./prompt-composer";
-import { attentionItems, type AttentionAction } from "@/lib/proposals/attention";
+import { revealElement } from "./reveal";
+import { attentionItems, openAttentionItems, type AttentionItem } from "@/lib/proposals/attention";
 import type { CommercialExtraction } from "@/lib/proposals/commercial-extract";
 
 type Lease = { token: string; instanceId: string; fence: number; ownerEpoch: number; revision: number } | null;
@@ -21,7 +22,7 @@ const canonicalKeys = new Set(["timeline", "investment", "terms"]);
 const narrativeKeys = new Set(["executive_summary", "objectives", "solution", "scope", "deliverables", "assumptions", "next_steps"]);
 const commercialKeys = new Set(["investment", "terms"]);
 
-export function GenerationPanel(props: { orgId: string; proposalId: string; versionId: string; initialDocument: ProposalDocument; revision: number; lease: Lease; leaseActive: boolean; disabled: boolean; files?: SourceFile[]; gaps?: { field?: string; kind?: string; message: string }[]; intake?: Record<string, unknown>; commercial?: Record<string, unknown>; onRevision(revision: number): void; onUnsavedChange(value: boolean): void; onDocumentChange?(document: ProposalDocument): void; onOpenIntake?: (step?: number) => void }) {
+export function GenerationPanel(props: { orgId: string; proposalId: string; versionId: string; initialDocument: ProposalDocument; revision: number; lease: Lease; leaseActive: boolean; disabled: boolean; files?: SourceFile[]; gaps?: { field?: string; kind?: string; message: string }[]; intake?: Record<string, unknown>; commercial?: Record<string, unknown>; onRevision(revision: number): void; onUnsavedChange(value: boolean): void; onDocumentChange?(document: ProposalDocument): void; onOpenIntake?: (step?: number, field?: string) => void; acknowledged?: Record<string, string>; onAcknowledged?: (value: Record<string, string>) => void }) {
   const endpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}`;
   const document = props.initialDocument;
   const [operations, setOperations] = useState<Operation[]>([]);
@@ -38,6 +39,7 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
   const generateLock = useRef(false);
   const recordedCandidates = useRef(new Set<string>());
   const [generateStarting, setGenerateStarting] = useState(false);
+  const [keeping, setKeeping] = useState("");
   const [extractionConflicts, setExtractionConflicts] = useState<{ field: string; message: string }[]>([]);
   useEffect(() => { lastRevision.current = props.revision; }, [props.revision]);
   const notifyUnsaved = props.onUnsavedChange;
@@ -163,13 +165,24 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
   const selectedCount = navOrder.filter((key) => selections.some((item) => item.sectionKey === key)).length;
   const sourceDocuments = editorSourcesPanel(props.files ?? [], candidates);
   const hasSections = navOrder.some((key) => Boolean(currentSections.get(key)?.trim() || versions.some((item) => item.sectionKey === key) || pendingFull?.document.sections.some((section) => section.key === key)));
-  const attention = attentionItems({ gaps: pendingFull?.gaps ?? props.gaps, warnings: pendingFull?.warnings, commercial: props.commercial, intake: props.intake, sections: navOrder.map((key) => ({ key, body: currentSections.get(key) ?? pendingFull?.document.sections.find((section) => section.key === key)?.body ?? "" })), extractionConflicts, extractionReady: extractionConflicts.length === 0 });
+  const attention = openAttentionItems(attentionItems({ gaps: pendingFull?.gaps ?? props.gaps, warnings: pendingFull?.warnings, commercial: props.commercial, intake: props.intake, sections: navOrder.map((key) => ({ key, body: currentSections.get(key) ?? pendingFull?.document.sections.find((section) => section.key === key)?.body ?? "" })), extractionConflicts, extractionReady: extractionConflicts.length === 0 }), props.acknowledged ?? {});
   const sectionMessages = messages.filter((item) => item.sectionKey === sectionKey);
 
-  function openAttention(action: AttentionAction) {
-    if (action === "pricing" || action === "terms" || action === "timeline") props.onOpenIntake?.(3);
-    else if (action === "sources") props.onOpenIntake?.(4);
-    else props.onOpenIntake?.(1);
+  function openAttention({ target }: AttentionItem) {
+    if ("section" in target) { setSectionKey(target.section); revealElement(".section-document"); }
+    else props.onOpenIntake?.(target.step, target.field);
+  }
+
+  async function keepAttention(item: AttentionItem) {
+    const lease = props.lease;
+    if (!lease || !props.leaseActive || keeping) return;
+    setKeeping(item.id);
+    try {
+      const response = await fetch(`${endpoint}/attention`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, instanceId: lease.instanceId, token: lease.token, fence: lease.fence, ownerEpoch: lease.ownerEpoch, warningId: item.id, fingerprint: item.fingerprint }) }).catch(() => null);
+      const data = await response?.json().catch(() => null);
+      if (!response?.ok || !data?.acknowledged) { setStatus(data?.error ?? "The warning could not be updated. Try again."); return; }
+      props.onAcknowledged?.(data.acknowledged as Record<string, string>);
+    } finally { setKeeping(""); }
   }
 
   return <section className="editor-workspace" aria-labelledby="generation-title">
@@ -208,7 +221,7 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
       <aside className="demo-panel sources editor-context">
         <h3>Sources</h3>
         {sourceDocuments.length ? sourceDocuments.map((file) => <div className="source-row" key={file.id}><strong>{file.name}</strong><div className="tiny muted">{pendingFull || hasSections ? "Generation source" : "Included supporting document"}</div></div>) : <div className="demo-empty tiny" style={{ padding: 13 }}>No supporting documents included.</div>}
-        {attention.length ? <div className="attention-list"><h3>Needs your attention</h3>{attention.map((item) => <div className="attention-item" key={item.id}><strong>{item.title}</strong><p>{item.detail}</p><button type="button" className="attention-action" onClick={() => openAttention(item.action)}>{item.actionLabel}</button></div>)}</div> : null}
+        {attention.length ? <div className="attention-list"><h3>Needs your attention</h3>{attention.map((item) => <div className="attention-item" key={item.id}><strong>{item.title}</strong><p>{item.detail}</p><div className="attention-actions"><button type="button" className="attention-action" onClick={() => openAttention(item)}>{props.leaseActive ? item.actionLabel : item.actionLabel.replace(/^Edit/, "View")}</button>{item.required ? <span className="tiny muted">Must be resolved before submission</span> : <button type="button" className="attention-action is-keep" aria-label={`${item.keepLabel}: ${item.title}`} disabled={blocked || Boolean(keeping)} onClick={() => void keepAttention(item)}>{item.keepLabel}</button>}</div></div>)}</div> : null}
         <h3 style={{ marginTop: 20 }}>Generation activity</h3>
         {operations.length ? operations.slice(0, 4).map((operation) => <div className="source-row" key={operation.id}><strong>{operation.kind === "generate_full" ? "Full proposal" : `Section: ${sectionLabels[operation.section_key ?? ""] ?? operation.section_key}`}</strong><div className="tiny muted">{operation.provider_mode === "mock" ? "Mock preview" : operation.provider_mode}</div><span className={`demo-badge ${operation.status === "succeeded" || operation.status === "accepted" ? "green" : operation.status === "failed" || operation.status === "unknown" ? "red" : ""}`}>{operation.status}</span></div>) : <div className="demo-empty tiny" style={{ padding: 13 }}>No generation activity yet.</div>}
       </aside>

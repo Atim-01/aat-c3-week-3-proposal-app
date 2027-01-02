@@ -44,7 +44,7 @@ export function CommercialFields(props: { commercial: Commercial; disabled: bool
   }
 
   return (
-    <div className="commercial-panel">
+    <div className="commercial-panel" data-field="investment">
       {missingAmounts ? <div className="dialog-form">
         <p className="form-hint">Add the missing investment amount. Totals are calculated automatically.</p>
         <label>Investment amount
@@ -91,6 +91,7 @@ export function CommercialFields(props: { commercial: Commercial; disabled: bool
       </div>}
       {kind !== "tbd" && <div className="dialog-form" style={{ marginTop: 16 }}>
         <h3>Payment schedule and validity</h3>
+        <div className="dialog-form" data-field="payment_schedule">
         {!schedule.length ? <p className="form-hint">Add the missing payment schedule. Amounts are calculated from the saved total.</p> : <p className="form-hint">Payment amounts are calculated from the saved total.</p>}
         {schedule.map((item, index) => <div className="form-grid" key={index}>
           <label>Percent<input disabled={props.disabled} type="number" min={1} max={100} value={item.percent} onChange={(event) => { const percent = Number(event.target.value); if (Number.isInteger(percent)) setSchedule(schedule.map((entry, entryIndex) => entryIndex === index ? { ...entry, percent } : entry)); }} /></label>
@@ -99,8 +100,9 @@ export function CommercialFields(props: { commercial: Commercial; disabled: bool
           {!props.disabled ? <button type="button" className="text-action is-danger" onClick={() => setSchedule(schedule.filter((_, entryIndex) => entryIndex !== index))}>Remove</button> : null}
         </div>)}
         {!props.disabled ? <button type="button" className="text-action is-primary" onClick={() => { const used = schedule.reduce((sum, item) => sum + item.percent, 0); setSchedule([...schedule, { percent: Math.max(1, 100 - used), label: schedule.length ? "Additional payment" : "Full payment" }]); }}>+ Add payment milestone</button> : null}
+        </div>
         {!validity ? <p className="form-hint">Add how many days this proposal remains valid.</p> : null}
-        <label>Proposal validity (days)<input disabled={props.disabled} type="number" min={1} max={3650} value={validity} onChange={(event) => {
+        <label data-field="validity_days">Proposal validity (days)<input disabled={props.disabled} type="number" min={1} max={3650} value={validity} onChange={(event) => {
           const next = event.target.value.trim();
           if (!next) { const rest = { ...props.commercial }; delete rest.validity_days; props.onChange(rest); return; }
           const days = Number(next);
