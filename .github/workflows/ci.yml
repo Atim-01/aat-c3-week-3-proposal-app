@@ -21,4 +21,5 @@ jobs:
       - run: npm run test:phase3:unit
       - run: npm run test:phase4:unit
       - run: npm run test:phase5:unit
+      - run: npm run test:workflow-notifications
       - run: npm run build

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { notifyWorkflowEvent } from "@/lib/notifications/dispatch";
 import { privateJson, readJson } from "@/lib/supabase/response";
 import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
 
@@ -33,6 +34,11 @@ export async function POST(request: Request, { params }: Context) {
     p_decision: value.decision, p_reason: value.reason, p_approval_note: value.approvalNote, p_request_key: value.requestKey,
   });
   if (error) return privateJson({ error: error.code === "42501" ? "This account is not the currently assigned independent reviewer." : "This decision is stale or already recorded. Reload the immutable version." }, error.code === "42501" ? 403 : 409);
+  const decisionId = data?.[0]?.decision_id;
+  if (decisionId) {
+    const eventKind = value.decision === "approved" ? "proposal.approved" : value.decision === "rejected" ? "proposal.rejected" : "proposal.changes_requested";
+    await notifyWorkflowEvent(workspace.supabase, request, { orgId, eventKind, resourceId: decisionId });
+  }
   return privateJson({ result: data?.[0] ?? null });
 }
 
@@ -45,5 +51,6 @@ export async function PATCH(request: Request, { params }: Context) {
   if (!parsed.success) return privateJson({ error: "Select an eligible independent reviewer and explain the reassignment." }, 400);
   const { data, error } = await workspace.supabase.rpc("reassign_proposal_reviewer", { p_org_id: orgId, p_proposal_id: proposalId, p_version_id: versionId, p_new_reviewer_id: parsed.data.reviewerId, p_reason: parsed.data.reason });
   if (error) return privateJson({ error: "Reviewer could not be reassigned. Confirm owner/admin permission and reviewer eligibility." }, 403);
+  if (data) await notifyWorkflowEvent(workspace.supabase, request, { orgId, eventKind: "proposal.reviewer_reassigned", resourceId: data });
   return privateJson({ assignmentId: data });
 }

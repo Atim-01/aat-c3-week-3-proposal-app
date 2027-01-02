@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { notifyWorkflowEvent } from "@/lib/notifications/dispatch";
 import { privateJson } from "@/lib/supabase/response";
 import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
 const canAssignClients = (role: string) => ["owner", "admin", "manager"].includes(role);
@@ -11,8 +12,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ or
   const parsed = clientInput.safeParse(await request.json().catch(() => null)); if (!parsed.success) return privateJson({ error: "Enter valid company and contact details." }, 400);
   const setAssignment = parsed.data.assignedSalesRepId !== undefined;
   if (setAssignment && !canAssignClients(context.member.role)) return privateJson({ error: "Only owners, admins and sales managers can assign a client." }, 403);
+  const { data: existing } = setAssignment ? await context.supabase.from("clients").select("assigned_to").eq("org_id", orgId).eq("id", clientId).maybeSingle() : { data: null };
   const { error } = await context.supabase.rpc("update_client", { p_org_id: orgId, p_client_id: clientId, p_company_name: parsed.data.companyName, p_contact_name: parsed.data.contactName, p_contact_email: parsed.data.contactEmail.toLowerCase(), p_industry: parsed.data.industry, p_assigned_to: setAssignment ? parsed.data.assignedSalesRepId ?? null : null, p_set_assignment: setAssignment });
   if (error) return privateJson({ error: "Client could not be updated. Confirm workspace access and permissions." }, 403);
+  if (setAssignment && parsed.data.assignedSalesRepId && parsed.data.assignedSalesRepId !== existing?.assigned_to) {
+    await notifyWorkflowEvent(context.supabase, request, { orgId, eventKind: "client.assigned", resourceId: clientId });
+  }
   return privateJson({ updated: true });
 }
 export async function DELETE(request: Request, { params }: { params: Promise<{ orgId: string; clientId: string }> }) {

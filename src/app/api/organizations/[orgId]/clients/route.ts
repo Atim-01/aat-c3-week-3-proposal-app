@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { notifyWorkflowEvent } from "@/lib/notifications/dispatch";
 import { privateJson } from "@/lib/supabase/response";
 import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
 
@@ -33,5 +34,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   if (parsed.data.assignedSalesRepId !== undefined && !canAssignClients(context.member.role)) return privateJson({ error: "Only owners, admins and sales managers can assign a client." }, 403);
   const { data, error } = await context.supabase.rpc("create_client", { p_org_id: orgId, p_company_name: parsed.data.companyName, p_contact_name: parsed.data.contactName, p_contact_email: parsed.data.contactEmail.toLowerCase(), p_industry: parsed.data.industry, p_assigned_to: parsed.data.assignedSalesRepId ?? null });
   if (error) return privateJson({ error: "Client could not be saved. Check workspace access and details." }, error.code === "42501" ? 403 : 400);
+  if (parsed.data.assignedSalesRepId) {
+    await notifyWorkflowEvent(context.supabase, request, { orgId, eventKind: "client.assigned", resourceId: data });
+  }
   return privateJson({ clientId: data }, 201);
 }

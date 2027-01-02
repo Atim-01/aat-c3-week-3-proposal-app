@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { notifyWorkflowEvent } from "@/lib/notifications/dispatch";
 import { privateJson, readJson } from "@/lib/supabase/response";
 import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
 
@@ -34,5 +35,6 @@ export async function POST(request: Request, { params }: Context) {
     p_reviewer_id: value.reviewerId, p_request_key: value.requestKey,
   });
   if (error) return privateJson({ error: error.code === "42501" ? "Submission was denied. Verify your assigned owner status and current editing lease." : "Submission could not be completed. Refresh readiness and compare the latest revision." }, error.code === "42501" ? 403 : 409);
+  await notifyWorkflowEvent(workspace.supabase, request, { orgId, eventKind: "proposal.submitted", resourceId: value.versionId });
   return privateJson({ submitted: true, result: data?.[0] ?? null });
 }

@@ -159,6 +159,8 @@ export type Database = {
       list_audit_events: { Args: { p_org_id: string; p_date_from?: string | null; p_date_to?: string | null; p_actor_id?: string | null; p_resource_type?: string | null; p_limit?: number | null; p_offset?: number | null }; Returns: { id: string; actor_id: string | null; actor_name: string | null; actor_email: string | null; action: string; resource_type: string; resource_id: string | null; metadata: Json; created_at: string }[] };
       get_audit_categories: { Args: { p_org_id: string }; Returns: { resource_type: string; event_count: number }[] };
       list_review_reassignment_candidates: { Args: { p_org_id: string; p_proposal_id: string }; Returns: { user_id: string; full_name: string; role: MembershipRole }[] };
+      prepare_workflow_notification: { Args: { p_org_id: string; p_event_kind: string; p_resource_id: string }; Returns: { intent_id: string; should_send: boolean; skip_reason: string | null; event_kind: string; recipient_email: string | null; recipient_name: string | null; actor_name: string; workspace_name: string; workspace_slug: string; client_name: string; proposal_title: string; proposal_id: string | null; version_id: string | null; feedback: string }[] };
+      record_workflow_notification_status: { Args: { p_org_id: string; p_intent_id: string; p_status: string; p_error_code?: string | null; p_provider_message_id?: string | null }; Returns: undefined };
     };
     Enums: { membership_role: MembershipRole; membership_status: MembershipStatus; proposal_status: ProposalStatus };
     CompositeTypes: Record<string, never>;

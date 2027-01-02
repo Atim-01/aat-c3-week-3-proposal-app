@@ -1280,3 +1280,24 @@ Changes remain uncommitted.
 | `npm.cmd run build` | Passed | Local `.env.local`; no Claude or live SMTP call |
 | Browser: owner Clients list, details dialog, create/edit assignment dropdown, New proposal client list | Passed on `http://localhost:3002`. The open workspace had no Sales Reps, so the dropdown listed Unassigned only. Assignment, reassignment, visibility and proposal-create checks ran in the integration suite. | Local signed-in owner session |
 | Hosted migration or deploy | Not run | Owner asked not to deploy |
+
+## Workflow email notifications — 2027-01-02
+
+**Already existed:** Gmail SMTP invitation emails, the shared branded HTML layout with 15px body text, Supabase authentication emails, and manual/approved client proposal delivery. Client Sales Rep assignment itself was already implemented and was not rebuilt. None of the seven internal workflow notification emails existed.
+
+**Implemented:** After a successful workflow action, the application now emails the newly assigned Sales Rep when a client is assigned or reassigned; the assigned reviewer when a proposal is submitted, resubmitted, or the reviewer is reassigned; and the proposal creator when changes are requested, the proposal is approved, or the proposal is rejected. Messages reuse Gmail SMTP, the invitation layout, client name, proposal title, action performer and a direct workspace action button. Changes-requested and rejection emails include reviewer feedback. Approval emails confirm the proposal is ready for PDF export and delivery. Duplicate sends and self-notifications are skipped. Notification failure does not undo the workflow action. Outcomes are recorded on `workflow_notification_intents` and in the existing audit log. Invitation, authentication and client-delivery email paths were left unchanged. No live email was sent.
+
+**Changed files:** `supabase/migrations/20270102030000_workflow_email_notifications.sql`, `src/lib/notifications/email.ts`, `src/lib/notifications/dispatch.ts`, `src/app/api/organizations/[orgId]/clients/route.ts`, `src/app/api/organizations/[orgId]/clients/[clientId]/route.ts`, `src/app/api/organizations/[orgId]/proposals/[proposalId]/submission/route.ts`, `src/app/api/organizations/[orgId]/review/[proposalId]/[versionId]/route.ts`, `src/lib/db/database.types.ts`, `tests/unit/workflow-notifications.test.ts`, `tests/integration/workflow-notifications.mjs`, `package.json`, `.github/workflows/ci.yml`, `README.md`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| Local `supabase migration up` on `127.0.0.1:55432` | Passed; applied `20270102030000_workflow_email_notifications.sql` | Not applicable |
+| `npm.cmd run test:workflow-notifications` | Passed, 5/5 | Injected SMTP transport; no Gmail call |
+| `npm.cmd run test:ui-corrections` | Passed, 12/12 | Injected SMTP transport; invitation path unchanged |
+| `npm.cmd run test:phase5:unit` | Passed, 9/9 | Mock and injected SMTP transport; client proposal delivery unchanged |
+| `node --conditions=react-server --import tsx --test tests/unit/email-layout.test.ts` | Passed, 2/2 | Not applicable |
+| `node tests/integration/workflow-notifications.mjs` | Passed | Local Mailpit signup only; no workflow SMTP send |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 7 existing warnings | Not applicable |
+| `npm.cmd run build` | Passed | Local `.env.local`; no Claude or live SMTP call |
+| Live workflow email, hosted migration or deploy | Not run | Owner asked not to send live email or deploy |

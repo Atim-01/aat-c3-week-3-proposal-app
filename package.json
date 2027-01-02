@@ -26,6 +26,7 @@
     "test:phase3:unit": "node --conditions=react-server --import tsx --test tests/unit/phase3-generation.test.ts",
     "test:phase4:unit": "node --conditions=react-server --import tsx --test tests/unit/phase4-pdf.test.ts",
     "test:phase5:unit": "node --conditions=react-server --import tsx --test tests/unit/phase5-delivery.test.ts",
+    "test:workflow-notifications": "node --conditions=react-server --import tsx --test tests/unit/workflow-notifications.test.ts",
     "test:phase5:reset-safety": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/unit/phase5-reset-safety.test.ps1",
     "test:phase3:hosted-parser": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/unit/phase3-hosted-migration-parser.test.ps1",
     "test:phase3:integration": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-phase3-disposable.ps1",
