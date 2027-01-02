@@ -111,3 +111,83 @@ test("invitation email cannot be redirected to a non-local Mailpit host", async 
     }
   }
 });
+
+const invitationFixture = { to: "member@example.test", workspaceName: "Sample", inviterName: "Admin", role: "Sales Rep", expiresAt: "2027-01-08T00:00:00.000Z", url: "http://127.0.0.1:3002/accept-invitation?token=synthetic" };
+
+test("smtp invitation email reuses Gmail SMTP settings and does not call Resend", async () => {
+  const previous = {
+    enabled: process.env.EMAIL_ENABLED, provider: process.env.PHASE5_EMAIL_PROVIDER, from: process.env.EMAIL_FROM,
+    host: process.env.SMTP_HOST, port: process.env.SMTP_PORT, user: process.env.SMTP_USER, password: process.env.SMTP_PASSWORD,
+    resend: process.env.RESEND_API_KEY, mailpit: process.env.MAILPIT_API_URL,
+  };
+  Object.assign(process.env, {
+    EMAIL_ENABLED: "true", PHASE5_EMAIL_PROVIDER: "smtp", EMAIL_FROM: "Proposal Platform <sender@example.test>",
+    SMTP_HOST: "smtp.gmail.com", SMTP_PORT: "587", SMTP_USER: "sender@example.test", SMTP_PASSWORD: "test-password",
+  });
+  delete process.env.RESEND_API_KEY;
+  delete process.env.MAILPIT_API_URL;
+  const sent: { from?: string; to?: string; subject?: string; html?: string; text?: string }[] = [];
+  try {
+    const outcome = await sendInvitationEmail(invitationFixture, {
+      async sendMail(message) {
+        sent.push(message);
+        return { messageId: "<invite-smtp@example.test>", accepted: [message.to], rejected: [] };
+      },
+    });
+    assert.equal(outcome.status, "accepted");
+    assert.equal(outcome.providerMessageId, "<invite-smtp@example.test>");
+    assert.equal(sent[0]?.to, invitationFixture.to);
+    assert.equal(sent[0]?.from, "Proposal Platform <sender@example.test>");
+    assert.match(sent[0]?.subject ?? "", /You're invited to Sample/);
+    assert.match(sent[0]?.html ?? "", /accept-invitation\?token=synthetic/);
+    assert.match(sent[0]?.text ?? "", /Sales Rep/);
+  } finally {
+    for (const [key, value] of Object.entries({
+      EMAIL_ENABLED: previous.enabled, PHASE5_EMAIL_PROVIDER: previous.provider, EMAIL_FROM: previous.from,
+      SMTP_HOST: previous.host, SMTP_PORT: previous.port, SMTP_USER: previous.user, SMTP_PASSWORD: previous.password,
+      RESEND_API_KEY: previous.resend, MAILPIT_API_URL: previous.mailpit,
+    })) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
+test("smtp invitation email fails closed when SMTP settings are incomplete", async () => {
+  const previous = {
+    enabled: process.env.EMAIL_ENABLED, provider: process.env.PHASE5_EMAIL_PROVIDER, from: process.env.EMAIL_FROM,
+    host: process.env.SMTP_HOST, port: process.env.SMTP_PORT, user: process.env.SMTP_USER, password: process.env.SMTP_PASSWORD,
+  };
+  Object.assign(process.env, { EMAIL_ENABLED: "true", PHASE5_EMAIL_PROVIDER: "smtp", EMAIL_FROM: "Proposal Platform <sender@example.test>", SMTP_HOST: "smtp.gmail.com", SMTP_PORT: "587", SMTP_USER: "sender@example.test" });
+  delete process.env.SMTP_PASSWORD;
+  try {
+    await assert.rejects(sendInvitationEmail(invitationFixture), (error: unknown) => error instanceof InvitationEmailError && error.outcome === "failed" && error.code === "smtp_not_configured");
+  } finally {
+    for (const [key, value] of Object.entries({
+      EMAIL_ENABLED: previous.enabled, PHASE5_EMAIL_PROVIDER: previous.provider, EMAIL_FROM: previous.from,
+      SMTP_HOST: previous.host, SMTP_PORT: previous.port, SMTP_USER: previous.user, SMTP_PASSWORD: previous.password,
+    })) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
+test("smtp invitation recipient rejection is definitive and a transport timeout stays unknown", async () => {
+  const previousFrom = process.env.EMAIL_FROM;
+  const previousProvider = process.env.PHASE5_EMAIL_PROVIDER;
+  const previousEnabled = process.env.EMAIL_ENABLED;
+  process.env.EMAIL_ENABLED = "true";
+  process.env.PHASE5_EMAIL_PROVIDER = "smtp";
+  process.env.EMAIL_FROM = "Proposal Platform <sender@example.test>";
+  try {
+    await assert.rejects(sendInvitationEmail(invitationFixture, {
+      async sendMail() { return { messageId: "<rejected@example.test>", accepted: [], rejected: [invitationFixture.to] }; },
+    }), (error: unknown) => error instanceof InvitationEmailError && error.outcome === "failed" && error.code === "smtp_recipient_rejected");
+    await assert.rejects(sendInvitationEmail(invitationFixture, {
+      async sendMail() { throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }); },
+    }), (error: unknown) => error instanceof InvitationEmailError && error.outcome === "unknown" && error.code === "smtp_outcome_unknown");
+  } finally {
+    if (previousFrom === undefined) delete process.env.EMAIL_FROM; else process.env.EMAIL_FROM = previousFrom;
+    if (previousProvider === undefined) delete process.env.PHASE5_EMAIL_PROVIDER; else process.env.PHASE5_EMAIL_PROVIDER = previousProvider;
+    if (previousEnabled === undefined) delete process.env.EMAIL_ENABLED; else process.env.EMAIL_ENABLED = previousEnabled;
+  }
+});

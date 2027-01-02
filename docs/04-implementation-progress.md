@@ -1211,3 +1211,22 @@ Changes remain uncommitted.
 | `npm.cmd run typecheck` | Passed | Not applicable |
 | `npx.cmd eslint` on the changed Operations dashboard file | Passed | Not applicable |
 | Browser: Duplicate Intake Lab Operations, collapsed and expanded desktop and 390px; Overview and Audit still open | Passed | Live Claude adapter configured; no Claude call |
+
+## Invitation email Gmail SMTP — 2027-01-02
+
+**Cause:** Production invitation creation succeeded (`POST /api/organizations/.../team` returned 201), but invitation sending still required Mailpit or Resend. Production is configured with `PHASE5_EMAIL_PROVIDER=smtp` and Gmail SMTP settings; `RESEND_API_KEY` and `MAILPIT_API_URL` are unset. The Team API records a failed email outcome and still returns the invitation link. Runtime logs in the retained 30-minute window did not include the invitation send because that path swallows provider errors.
+
+**Implemented:** Invitation emails now reuse the existing Gmail SMTP settings and Nodemailer transport when `PHASE5_EMAIL_PROVIDER=smtp`. Local Mailpit capture is unchanged. Invitation tokens, seven-day expiry, role assignment, and manual link sharing are unchanged. Supabase authentication emails and proposal delivery logic were not modified. No live invitation email was sent in this pass.
+
+**Changed files:** `src/lib/invitations/email.ts`, `tests/unit/ui-corrections.test.ts`, `.env.example`, `README.md`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| Production request logs | `POST /api/organizations/.../team` returned 201 at 2027-01-02T04:23:42Z; invitation email path had no runtime log because provider errors are swallowed | Production runtime |
+| Production email configuration names | `PHASE5_EMAIL_PROVIDER=smtp`; Gmail SMTP host/port and credentials present; `RESEND_API_KEY` unset | Names/flags only; secret values not printed |
+| `npm.cmd run test:ui-corrections` | Passed, 12/12 | Injected SMTP transport; no Gmail or Resend call |
+| `npm.cmd run test:phase5:unit` | Passed, 9/9 | Mock and injected SMTP transport; proposal delivery unchanged |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 7 existing warnings | Not applicable |
+| `npm.cmd run build` | Passed | Local `.env.local`; no Claude or live SMTP call |
+| Live production invitation email | Not run | Requires deploy and owner-triggered send |
