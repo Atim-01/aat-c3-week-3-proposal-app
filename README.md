@@ -83,6 +83,10 @@ Owners, admins and sales managers can assign an existing client to an active Sal
 
 Saving a workspace monthly AI cap now copies the already configured project per-operation reservation onto that workspace when the workspace reservation is still unset. New workspaces inherit the same project value. Monthly caps, project caps and the generation budget check are unchanged. Apply the additive migration `20270102040000_inherit_workspace_operation_budget.sql` before using this flow. The hosted production database received this migration after owner approval.
 
+## Pricing and commercial terms
+
+Intake pricing notes and included supporting documents are read automatically. When the extracted amounts, totals, payment schedule and validity agree, those values are saved and shown without an extra confirmation step. The salesperson is asked to intervene only when sources disagree, or when a required amount, payment schedule or validity period is missing. Investment and Terms keep the same section-version controls as the other proposal sections. Apply the additive local migrations `20270102050000_section_versions_and_commercial_terms.sql` and `20270102060000_select_refreshed_commercial_sections.sql` before using this flow. Hosted databases are not migrated without owner approval.
+
 ## Validation commands
 
 ```powershell
@@ -90,6 +94,7 @@ npm.cmd run lint
 npm.cmd run typecheck
 npm.cmd run build:phase3:local
 npm.cmd run test:phase3:unit
+node --conditions=react-server --import tsx --test tests/unit/commercial-editor.test.ts
 npm.cmd run test:phase4:unit
 npm.cmd run test:phase5:unit
 npm.cmd run test:workflow-notifications

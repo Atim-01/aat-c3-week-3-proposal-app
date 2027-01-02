@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { proposalReference, statusLabel } from "@/lib/intake/fields";
 import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
+import { previewTermsBody } from "@/lib/proposals/canonical-sections";
 import { PdfExportPanel } from "./pdf-export-panel";
 import { DeliveryPanel } from "./delivery-panel";
 import { RevisionButton } from "./revision-button";
@@ -34,7 +35,7 @@ export function FrozenWorkspace(props: { orgId: string; workspace: string; propo
       const frozenInvestment = currentSection?.body ?? "";
       return commercial.kind === "fixed" || commercial.kind === "range" || !frozenInvestment.startsWith("Currency:") ? formatCanonicalCommercial(commercial) : frozenInvestment;
     })()
-    : currentSection?.body ?? "";
+    : currentKey === "terms" ? previewTermsBody(snapshot.commercial, currentSection?.body ?? "") : currentSection?.body ?? "";
 
   return <div className="proposal-workspace">
     <header className="proposalhead">

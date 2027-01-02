@@ -1,24 +1,34 @@
 "use client";
 
 import { majorToMinor, minorToMajor, formatMinorAmount } from "@/lib/intake/money";
+import { paymentAmounts } from "@/lib/proposals/canonical-sections";
 
 type Item = { description: string; quantity: number; unit_price_minor: string };
+type Milestone = { percent: number; label: string };
 type Commercial = Record<string, unknown>;
 
 export function CommercialFields(props: { commercial: Commercial; disabled: boolean; onChange: (next: Commercial) => void }) {
   const kind = String(props.commercial.kind ?? "tbd");
   const currency = String(props.commercial.currency ?? "USD");
   const items = Array.isArray(props.commercial.items) ? props.commercial.items as Item[] : [];
+  const schedule = Array.isArray(props.commercial.payment_schedule) ? props.commercial.payment_schedule as Milestone[] : [];
+  const validity = typeof props.commercial.validity_days === "number" ? String(props.commercial.validity_days) : "";
+  const missingAmounts = kind === "tbd" || (kind === "fixed" && items.length === 0);
 
-  function setKind(next: string) {
-    if (next === "fixed") props.onChange({ kind: "fixed", currency, items: items.length ? items : [{ description: "Verified proposal fee", quantity: 1, unit_price_minor: "0" }], discount_minor: String(props.commercial.discount_minor ?? "0"), tax_bps: Number(props.commercial.tax_bps ?? 0) });
-    else if (next === "range") props.onChange({ kind: "range", currency, minimum_minor: String(props.commercial.minimum_minor ?? "0"), maximum_minor: String(props.commercial.maximum_minor ?? "0") });
-    else props.onChange({ kind: "tbd", currency, items: [] });
+  function extras() {
+    return {
+      ...(schedule.length ? { payment_schedule: schedule } : {}),
+      ...(typeof props.commercial.validity_days === "number" ? { validity_days: props.commercial.validity_days } : {}),
+    };
+  }
+
+  function startFixed(nextItems: Item[]) {
+    props.onChange({ kind: "fixed", currency, items: nextItems, discount_minor: String(props.commercial.discount_minor ?? "0"), tax_bps: Number(props.commercial.tax_bps ?? 0), ...extras() });
   }
 
   function updateItem(index: number, patch: Partial<Item>) {
     const next = items.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item);
-    props.onChange({ ...props.commercial, kind: "fixed", items: next });
+    props.onChange({ ...props.commercial, kind: "fixed", items: next, discount_minor: String(props.commercial.discount_minor ?? "0"), tax_bps: Number(props.commercial.tax_bps ?? 0) });
   }
 
   const subtotal = items.reduce((sum, item) => sum + BigInt(item.unit_price_minor || "0") * BigInt(item.quantity || 0), BigInt(0));
@@ -26,22 +36,25 @@ export function CommercialFields(props: { commercial: Commercial; disabled: bool
   const taxBps = Number(props.commercial.tax_bps ?? 0);
   const taxable = subtotal > discount ? subtotal - discount : BigInt(0);
   const tax = (taxable * BigInt(Number.isInteger(taxBps) ? taxBps : 0) + BigInt(5000)) / BigInt(10000);
+  const total = taxable + tax;
+  const amounts = paymentAmounts(total.toString(), schedule);
+
+  function setSchedule(next: Milestone[]) {
+    props.onChange({ ...props.commercial, payment_schedule: next.length ? next : undefined });
+  }
 
   return (
     <div className="commercial-panel">
-      <div className="pricing-mode-row">
-        <div className="view-tabs" role="group" aria-label="Pricing type">
-          {[["fixed", "Fixed price"], ["range", "Price range"], ["tbd", "To be confirmed (TBD)"]].map(([id, label]) => (
-            <button key={id} type="button" className={kind === id ? "is-active" : ""} disabled={props.disabled} onClick={() => setKind(id)}>{label}</button>
-          ))}
-        </div>
-        <label>Currency
-          <select disabled={props.disabled} value={currency} onChange={(event) => props.onChange({ ...props.commercial, currency: event.target.value })}>
-            <option>USD</option><option>NGN</option><option>GBP</option><option>EUR</option>
-          </select>
+      {missingAmounts ? <div className="dialog-form">
+        <p className="form-hint">Add the missing investment amount. Totals are calculated automatically.</p>
+        <label>Investment amount
+          <input disabled={props.disabled} inputMode="decimal" placeholder="0.00" onBlur={(event) => {
+            const minor = majorToMinor(event.target.value);
+            if (minor) startFixed([{ description: "Proposal investment", quantity: 1, unit_price_minor: minor }]);
+          }} />
         </label>
-      </div>
-      {kind === "fixed" && <>
+      </div> : null}
+      {kind === "fixed" && items.length > 0 && <>
         <div className="table-scroll">
           <table className="directory-table commercial-table">
             <thead><tr><th>Item description</th><th>Qty</th><th>Unit price</th><th>Line total</th><th></th></tr></thead>
@@ -68,7 +81,7 @@ export function CommercialFields(props: { commercial: Commercial; disabled: bool
             <div><span>Subtotal</span><strong>{formatMinorAmount(currency, subtotal.toString())}</strong></div>
             <div><span>Discount</span><strong>−{formatMinorAmount(currency, discount.toString())}</strong></div>
             <div><span>Tax</span><strong>{taxBps ? formatMinorAmount(currency, tax.toString()) : "Not configured"}</strong></div>
-            <div className="is-total"><span>Total</span><strong>{formatMinorAmount(currency, (taxable + tax).toString())}</strong></div>
+            <div className="is-total"><span>Total</span><strong>{formatMinorAmount(currency, total.toString())}</strong></div>
           </div>
         </div>
       </>}
@@ -76,7 +89,24 @@ export function CommercialFields(props: { commercial: Commercial; disabled: bool
         <label>Minimum estimate<input disabled={props.disabled} inputMode="decimal" value={minorToMajor(String(props.commercial.minimum_minor ?? "0"))} onChange={(event) => { const minor = majorToMinor(event.target.value); if (minor) props.onChange({ ...props.commercial, minimum_minor: minor }); }} /></label>
         <label>Maximum estimate<input disabled={props.disabled} inputMode="decimal" value={minorToMajor(String(props.commercial.maximum_minor ?? "0"))} onChange={(event) => { const minor = majorToMinor(event.target.value); if (minor) props.onChange({ ...props.commercial, maximum_minor: minor }); }} /></label>
       </div>}
-      {kind === "tbd" && <p className="empty-state">Pricing to be confirmed.</p>}
+      {kind !== "tbd" && <div className="dialog-form" style={{ marginTop: 16 }}>
+        <h3>Payment schedule and validity</h3>
+        {!schedule.length ? <p className="form-hint">Add the missing payment schedule. Amounts are calculated from the saved total.</p> : <p className="form-hint">Payment amounts are calculated from the saved total.</p>}
+        {schedule.map((item, index) => <div className="form-grid" key={index}>
+          <label>Percent<input disabled={props.disabled} type="number" min={1} max={100} value={item.percent} onChange={(event) => { const percent = Number(event.target.value); if (Number.isInteger(percent)) setSchedule(schedule.map((entry, entryIndex) => entryIndex === index ? { ...entry, percent } : entry)); }} /></label>
+          <label>Milestone<input disabled={props.disabled} maxLength={160} value={item.label} onChange={(event) => setSchedule(schedule.map((entry, entryIndex) => entryIndex === index ? { ...entry, label: event.target.value } : entry))} /></label>
+          <p className="form-hint">{amounts[index] ? formatMinorAmount(currency, amounts[index]!.amount_minor) : ""}</p>
+          {!props.disabled ? <button type="button" className="text-action is-danger" onClick={() => setSchedule(schedule.filter((_, entryIndex) => entryIndex !== index))}>Remove</button> : null}
+        </div>)}
+        {!props.disabled ? <button type="button" className="text-action is-primary" onClick={() => { const used = schedule.reduce((sum, item) => sum + item.percent, 0); setSchedule([...schedule, { percent: Math.max(1, 100 - used), label: schedule.length ? "Additional payment" : "Full payment" }]); }}>+ Add payment milestone</button> : null}
+        {!validity ? <p className="form-hint">Add how many days this proposal remains valid.</p> : null}
+        <label>Proposal validity (days)<input disabled={props.disabled} type="number" min={1} max={3650} value={validity} onChange={(event) => {
+          const next = event.target.value.trim();
+          if (!next) { const rest = { ...props.commercial }; delete rest.validity_days; props.onChange(rest); return; }
+          const days = Number(next);
+          if (Number.isInteger(days) && days >= 1 && days <= 3650) props.onChange({ ...props.commercial, validity_days: days });
+        }} /></label>
+      </div>}
     </div>
   );
 }

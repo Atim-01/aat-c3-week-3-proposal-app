@@ -4,6 +4,7 @@ import { commercialSchema, intakeSchema, sameOrigin, verifiedWorkspace } from "@
 import { canonicalCommercial } from "@/lib/proposals/commercial";
 import { validateDraftPayload } from "@/lib/intake/validate";
 import { proposalReference } from "@/lib/intake/fields";
+import { resolvedClientContactName, resolvedSalespersonName } from "@/lib/proposals/identity";
 import type { ProposalStatus } from "@/lib/db/database.types";
 
 const STATUSES = new Set(["draft", "in_review", "approved", "released", "changes_requested", "rejected", "archived"]);
@@ -64,7 +65,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   const parsed = createInput.safeParse(await request.json().catch(() => null)); if (!parsed.success) return privateJson({ error: "Review the proposal title and intake fields." }, 400);
   const checked = validateDraftPayload(parsed.data.intake, parsed.data.commercial);
   if (!checked.ok) return privateJson({ error: checked.error, issues: checked.issues }, 400);
-  const intake = { ...checked.intake, salesperson_name: context.user.user_metadata.full_name ?? context.user.email ?? "" };
+  const [{ data: client }, { data: profile }] = await Promise.all([
+    context.supabase.from("clients").select("company_name,contact_name").eq("org_id", orgId).eq("id", parsed.data.clientId).maybeSingle(),
+    context.supabase.from("profiles").select("full_name,email").eq("id", context.user.id).maybeSingle(),
+  ]);
+  const intake = {
+    ...checked.intake,
+    client_name: resolvedClientContactName({ intakeContact: checked.intake.client_name, clientContact: client?.contact_name, companyName: client?.company_name ?? checked.intake.company_name }),
+    salesperson_name: resolvedSalespersonName({ intakeName: checked.intake.salesperson_name, profileName: profile?.full_name, email: profile?.email ?? context.user.email }),
+  };
   let commercial; try { commercial = canonicalCommercial(checked.commercial); } catch (error) { return privateJson({ error: error instanceof Error ? error.message : "Invalid commercial values." }, 400); }
   const { data, error } = await context.supabase.rpc("create_proposal", { p_org_id: orgId, p_client_id: parsed.data.clientId, p_title: parsed.data.title, p_intake: intake, p_commercial: commercial });
   if (error || !data?.[0]) return privateJson({ error: "Proposal could not be created. Confirm the client belongs to this workspace." }, error?.code === "42501" ? 403 : 400);

@@ -1,13 +1,10 @@
 import { z } from "zod";
 import { type IntakeRecord, normalizeIntake } from "./fields";
+import { paymentScheduleTotalPercent, sharedCommercialSchema } from "@/lib/proposals/commercial-schema";
 
 export type FieldIssue = { field: string; message: string };
 
-const itemSchema = z.object({
-  description: z.string().trim().min(1).max(160),
-  quantity: z.number().int().positive().max(100000),
-  unit_price_minor: z.string().regex(/^\d{1,14}$/),
-}).strict();
+export { sharedCommercialSchema };
 
 export const sharedIntakeSchema = z.object({
   client_name: z.string().trim().max(120).default(""),
@@ -22,12 +19,6 @@ export const sharedIntakeSchema = z.object({
   proposed_timeline: z.string().trim().max(4000).default(""),
   estimated_pricing: z.string().trim().max(3000).default(""),
 }).strict();
-
-export const sharedCommercialSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("tbd"), currency: z.string().regex(/^[A-Z]{3}$/), items: z.array(itemSchema).max(50) }).strict(),
-  z.object({ kind: z.literal("fixed"), currency: z.string().regex(/^[A-Z]{3}$/), items: z.array(itemSchema).min(1).max(50), discount_minor: z.string().regex(/^\d{1,14}$/).default("0"), tax_bps: z.number().int().min(0).max(10000).default(0) }).strict(),
-  z.object({ kind: z.literal("range"), currency: z.string().regex(/^[A-Z]{3}$/), minimum_minor: z.string().regex(/^\d{1,14}$/), maximum_minor: z.string().regex(/^\d{1,14}$/) }).strict(),
-]);
 
 const emailSchema = z.string().email();
 const SUPPORTED = new Set(["USD", "NGN", "GBP", "EUR"]);
@@ -70,6 +61,9 @@ export function collectCommercialIssues(commercialInput: unknown): FieldIssue[] 
   if (parsed.data.kind === "fixed") {
     const subtotal = parsed.data.items.reduce((sum, item) => sum + BigInt(item.unit_price_minor) * BigInt(item.quantity), BigInt(0));
     if (BigInt(parsed.data.discount_minor) > subtotal) issues.push({ field: "discount", message: "Discount cannot exceed the line item subtotal." });
+  }
+  if (parsed.data.payment_schedule?.length && paymentScheduleTotalPercent(parsed.data.payment_schedule) !== 100) {
+    issues.push({ field: "payment_schedule", message: "Payment milestones must add up to 100%." });
   }
   return issues;
 }

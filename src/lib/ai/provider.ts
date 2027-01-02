@@ -65,7 +65,7 @@ function mockSections(request: ProviderRequest) {
   ];
   if (kind === "regenerate_section") return all
     .filter((section) => section.key === sectionKey)
-    .map((section) => ({ ...section, body: `Focused revision for the current draft: ${section.body}` }));
+    .map((section) => ({ ...section, body: `${request.editorialInstruction.trim() ? `Revision requested: ${request.editorialInstruction.trim()}. ` : ""}Focused revision for the current draft: ${section.body}` }));
   return all;
 }
 

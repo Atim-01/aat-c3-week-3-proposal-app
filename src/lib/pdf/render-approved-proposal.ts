@@ -4,6 +4,7 @@ import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import { z } from "zod";
 import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
+import { previewTermsBody } from "@/lib/proposals/canonical-sections";
 
 const sectionKeys = ["executive_summary", "objectives", "solution", "scope", "deliverables", "timeline", "investment", "assumptions", "terms", "next_steps"] as const;
 const textValue = z.string().max(20_000);
@@ -98,7 +99,7 @@ export async function renderApprovedProposalPdf(input: unknown, approvedContentH
       const investmentText = commercialKind === "fixed" || commercialKind === "range" || !frozenInvestment.startsWith("Currency:") ? formatCanonicalCommercial(snapshot.commercial) : frozenInvestment;
       doc.moveDown(0.25).fillColor("#1b2630").font("Liberation").fontSize(10).text(investmentText, { lineGap: 3 });
     } else {
-      const body = plainText(section.body);
+      const body = plainText(key === "terms" ? previewTermsBody(snapshot.commercial, section.body) : section.body);
       if (!body) throw new Error(`Frozen section ${key} is empty.`);
       doc.fillColor(brand).font("LiberationBold").fontSize(16).text(labels[key]);
       doc.moveDown(0.25).fillColor("#1b2630").font("Liberation").fontSize(10).text(body, { lineGap: 3, paragraphGap: 3 });

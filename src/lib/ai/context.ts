@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { GenerationContextSchema, GapSchema, NARRATIVE_KEYS, ProposalDocumentSchema, ProviderOutputSchema, SECTION_KEYS, type GenerationContext, type GenerationGap, type NarrativeSectionKey, type ProposalDocument, type SectionKey } from "./schema";
-import { analyzePricingNotes, formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
+import { analyzePricingNotes } from "@/lib/proposals/commercial-presentation";
+import { formatCanonicalInvestment, formatCanonicalTerms, formatCanonicalTimeline } from "@/lib/proposals/canonical-sections";
 
 export type OperationKind = "generate_full" | "regenerate_section";
 
@@ -62,18 +63,20 @@ export function buildMissingInformationGaps(context: GenerationContext): Generat
   for (const [field, label] of required) {
     if (!String(intake[field] ?? "").trim()) gaps.push({ field, kind: "missing", severity: "needs_confirmation", message: `Confirm ${label.toLowerCase()} before relying on the proposal language.`, sourceRefs: [`intake:${field}`] });
   }
-  if (!String(intake.proposed_timeline ?? "").trim()) gaps.push({ field: "proposed_timeline", kind: "missing", severity: "needs_confirmation", message: "Confirm a timeline. The generated timeline section will remain explicitly unconfirmed.", sourceRefs: ["intake:proposed_timeline"] });
-  if (!context.commercial || !Object.keys(context.commercial).length) gaps.push({ field: "commercial", kind: "missing", severity: "needs_confirmation", message: "Confirm commercial information in the canonical pricing controls.", sourceRefs: ["commercial:kind"] });
-  gaps.push({ field: "approved_terms", kind: "missing", severity: "informational", message: "No approved organization terms are configured in this draft. Do not treat generated terms language as contractual.", sourceRefs: [] });
+  if (!String(intake.proposed_timeline ?? "").trim()) gaps.push({ field: "proposed_timeline", kind: "missing", severity: "needs_confirmation", message: "Add the expected delivery timeline.", sourceRefs: ["intake:proposed_timeline"] });
+  const commercial = context.commercial as Record<string, unknown>;
+  if (!commercial || commercial.kind === "tbd" || !commercial.kind) gaps.push({ field: "commercial", kind: "missing", severity: "needs_confirmation", message: "Add the missing investment amount.", sourceRefs: ["commercial:kind"] });
+  if ((commercial?.kind === "fixed" || commercial?.kind === "range") && (!Array.isArray(commercial?.payment_schedule) || !(commercial.payment_schedule as unknown[]).length)) gaps.push({ field: "payment_schedule", kind: "missing", severity: "needs_confirmation", message: "Add the missing payment schedule.", sourceRefs: ["commercial:kind"] });
+  if ((commercial?.kind === "fixed" || commercial?.kind === "range") && typeof commercial?.validity_days !== "number") gaps.push({ field: "validity_days", kind: "missing", severity: "needs_confirmation", message: "Add how long this proposal remains valid.", sourceRefs: ["commercial:kind"] });
 
   return [...gaps, ...analyzePricingNotes(String(intake.estimated_pricing ?? ""), context.commercial)];
 }
 
 function canonicalSection(key: "timeline" | "investment" | "terms", context: GenerationContext) {
   const intake = context.intake as Record<string, unknown>;
-  if (key === "timeline") { const proposed = String(intake.proposed_timeline ?? "").trim(); return { key, body: proposed ? `Proposed timeline (not confirmed): ${proposed}` : "Timeline not confirmed.", sourceRefs: ["intake:proposed_timeline"] }; }
-  if (key === "investment") return { key, body: formatCanonicalCommercial(context.commercial, String(intake.estimated_pricing ?? "")), sourceRefs: [...Object.keys(context.commercial).map((field) => `commercial:${field}`), "intake:estimated_pricing"] };
-  return { key, body: "No approved organization terms are configured for this proposal. Confirm terms through the authorized human review process.", sourceRefs: [] };
+  if (key === "timeline") return { key, body: formatCanonicalTimeline(String(intake.proposed_timeline ?? "")), sourceRefs: ["intake:proposed_timeline"] };
+  if (key === "investment") return { key, body: formatCanonicalInvestment(context.commercial, String(intake.estimated_pricing ?? "")), sourceRefs: [...Object.keys(context.commercial).map((field) => `commercial:${field}`), "intake:estimated_pricing"] };
+  return { key, body: formatCanonicalTerms(context.commercial), sourceRefs: ["commercial:kind"] };
 }
 
 function unsupportedNumericClaims(sections: { key: string; body: string }[], context: GenerationContext): GenerationGap[] {

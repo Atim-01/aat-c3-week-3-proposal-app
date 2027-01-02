@@ -1,4 +1,5 @@
 import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
+import { previewTermsBody } from "@/lib/proposals/canonical-sections";
 import type { ProposalSection } from "@/lib/db/database.types";
 
 export const proposalSectionLabels: Record<string, string> = {
@@ -42,7 +43,7 @@ export function ProposalDocumentPreview(props: {
   const commercial = record(props.commercial);
   const hasContent = props.sections.some((section) => section.body.trim());
   if (!hasContent) {
-    return <div className="demo-empty">{props.emptyMessage ?? "Generate and accept proposal content before submitting."}</div>;
+    return <div className="demo-empty">{props.emptyMessage ?? "Generate the proposal and select a version for each section before submitting."}</div>;
   }
   return <article className="docpreview">
     <div className="brandline">
@@ -60,14 +61,16 @@ export function ProposalDocumentPreview(props: {
       const section = props.sections.find((item) => item.key === key);
       if (key === "investment") {
         const frozenInvestment = section?.body ?? "";
-        const body = commercial.kind === "fixed" || commercial.kind === "range" || !frozenInvestment.startsWith("Currency:")
-          ? formatCanonicalCommercial(commercial)
-          : frozenInvestment;
+        const canonicalInvestment = formatCanonicalCommercial(commercial);
+      const body = commercial.kind === "fixed" || commercial.kind === "range" || !frozenInvestment
+        ? (frozenInvestment && frozenInvestment === canonicalInvestment ? frozenInvestment : canonicalInvestment)
+        : frozenInvestment;
         if (!body.trim()) return null;
         return <section key={key}><h3>{String(index + 1).padStart(2, "0")} · {proposalSectionLabels[key]}</h3><p>{body}</p></section>;
       }
-      if (!section?.body.trim()) return null;
-      return <section key={key}><h3>{String(index + 1).padStart(2, "0")} · {proposalSectionLabels[key]}</h3><p>{section.body}</p></section>;
+      const body = key === "terms" ? previewTermsBody(commercial, section?.body ?? "") : section?.body ?? "";
+      if (!body.trim()) return null;
+      return <section key={key}><h3>{String(index + 1).padStart(2, "0")} · {proposalSectionLabels[key]}</h3><p>{body}</p></section>;
     })}
   </article>;
 }

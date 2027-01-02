@@ -94,6 +94,20 @@ export function formatCanonicalCommercial(value: unknown, estimatedPricing = "")
     result.push("Tax treatment: not configured; confirm if applicable.");
     result.push(`Total before any unconfigured tax: ${amount(currency, totals.taxable)}`);
   }
+  const schedule = Array.isArray(commercial.payment_schedule) ? commercial.payment_schedule as RecordValue[] : [];
+  if (schedule.length) {
+    result.push("Payment schedule:");
+    let allocated = BigInt(0);
+    schedule.forEach((item, index) => {
+      const percent = typeof item.percent === "number" ? item.percent : 0;
+      const label = typeof item.label === "string" && item.label.trim() ? item.label.trim() : "Payment";
+      const recorded = minorUnits(item.amount_minor);
+      const value = recorded ?? (index === schedule.length - 1 ? totals.total - allocated : (totals.total * BigInt(percent)) / BigInt(100));
+      allocated += value;
+      result.push(`- ${percent}% ${label}: ${amount(currency, value)}`);
+    });
+  }
+  if (typeof commercial.validity_days === "number" && commercial.validity_days > 0) result.push(`Proposal validity: ${commercial.validity_days} days.`);
   return result.join("\n");
 }
 
@@ -113,9 +127,15 @@ export function analyzePricingNotes(notes: string, commercialValue: unknown): Pr
     if (!totals) {
       if (amounts.length) mismatches.push("the canonical fixed-price snapshot is invalid");
     } else {
+      const lineAmounts = new Set((commercial.items as RecordValue[]).map((item) => {
+        const unit = minorUnits(item.unit_price_minor);
+        const quantity = typeof item.quantity === "number" ? item.quantity : 0;
+        return unit === null ? "" : (unit * BigInt(quantity)).toString();
+      }));
       for (const noted of amounts) {
         const expected = taxIncluded ? totals.total : totals.taxable;
-        if (noted.currency !== commercial.currency || noted.minor !== expected) mismatches.push(`${amount(noted.currency, noted.minor)} differs from ${amount(commercial.currency, expected)} in the canonical fixed-price snapshot`);
+        if (noted.currency !== commercial.currency) mismatches.push(`${amount(noted.currency, noted.minor)} differs from ${amount(commercial.currency, expected)} in the canonical fixed-price snapshot`);
+        else if (noted.minor !== expected && !lineAmounts.has(noted.minor.toString())) mismatches.push(`${amount(noted.currency, noted.minor)} differs from ${amount(commercial.currency, expected)} in the canonical fixed-price snapshot`);
       }
       if (taxExcluded && totals.taxBps > 0) mismatches.push("pricing notes exclude tax, while the canonical total includes configured tax");
     }

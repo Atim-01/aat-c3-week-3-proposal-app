@@ -19,7 +19,12 @@ export function commercialStatus(commercial: Record<string, unknown> | null | un
   return "To be confirmed";
 }
 
-export function termsStatus(documentSections: { key: string; body: string }[] | undefined): ConfirmationStatus {
+export function termsStatus(documentSections: { key: string; body: string }[] | undefined, commercial?: Record<string, unknown> | null): ConfirmationStatus {
+  if (commercial && (commercial.kind === "fixed" || commercial.kind === "range")) {
+    const schedule = Array.isArray(commercial.payment_schedule) ? commercial.payment_schedule : [];
+    if (schedule.length && typeof commercial.validity_days === "number") return "Confirmed";
+    return "To be confirmed";
+  }
   const body = documentSections?.find((section) => section.key === "terms")?.body?.trim() ?? "";
   if (!body) return "Not provided";
   if (/subject to human review|to be confirmed|not configured|no managed/i.test(body)) return "To be confirmed";

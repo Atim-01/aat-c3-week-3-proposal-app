@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
+import { previewTermsBody } from "@/lib/proposals/canonical-sections";
 import { PdfExportPanel } from "./pdf-export-panel";
 import { DeliveryPanel } from "./delivery-panel";
 import { RevisionButton } from "./revision-button";
@@ -31,8 +32,10 @@ export function FrozenProposalView(props: { orgId: string; workspace: string; pr
         const body = commercial.kind === "fixed" || commercial.kind === "range" || !frozenInvestment.startsWith("Currency:") ? formatCanonicalCommercial(commercial) : frozenInvestment;
         return <article className="team-section" key={key}><h2>{labels[key]}</h2><pre className="frozen-commercial">{body}</pre></article>;
       }
-      if (!section) return null;
-      return <article className="team-section" key={key}><h2>{labels[key]}</h2><p className="frozen-body">{section.body}</p></article>;
+      if (!section && key !== "terms") return null;
+      const body = key === "terms" ? previewTermsBody(snapshot.commercial, section?.body ?? "") : section?.body ?? "";
+      if (!body.trim()) return null;
+      return <article className="team-section" key={key}><h2>{labels[key]}</h2><p className="frozen-body">{body}</p></article>;
     })}
   </section><aside className="draft-sidebar">
     {props.canExport && ["approved", "released"].includes(props.status) && <PdfExportPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} />}

@@ -1339,3 +1339,42 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 | Winning Team generation operations | Still `0` | Not applicable |
 | Local and remote migration history | Match through `20270102040000`; follow-up dry-run reported remote database up to date | Not applicable |
 | Live Generate | Not run | Owner asked not to trigger paid AI generation |
+
+## Conversational editor and commercial TBD fix — 2027-01-02
+
+**Root causes:** New proposals stored commercial pricing as `{ kind: "tbd" }` even when intake notes and supporting documents already contained line items, a total, payment milestones and validity. Generation then rendered Investment and Terms from that empty structured record, so confirmed-looking source text still appeared as TBD. Terms were also hardcoded as missing organisation clauses rather than proposal-specific payment and validity. Full generation required a proposal-wide accept, and information gaps were shown as long internal warning paragraphs. Client contact could repeat the company name, salesperson came from auth metadata rather than the profile, and optional discovery dates were treated as attention items.
+
+**Implemented:** Deterministic extraction and human confirmation of structured commercial values; payment schedule and validity saved on the authoritative commercial record; canonical Investment/Terms refreshed without a new generation call; section Version 1 display, per-section conversation history, “Use this version”, selected-section checkmarks and persisted selections; concise “Needs your attention” items; client contact and salesperson prefill with intake correction. Existing drafts can be confirmed and refreshed without paid regeneration.
+
+**Migration:** `supabase/migrations/20270102050000_section_versions_and_commercial_terms.sql` extends commercial payload validation, adds section version/message/selection tables with RLS, and adds lease-fenced RPCs. Applied locally only.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `node --conditions=react-server --import tsx --test tests/unit/commercial-editor.test.ts` | Passed: five extracted line items, NGN 2,400,000 total, 50/30/20 amounts, 30-day validity, conflict/TBD handling, attention copy, identity helpers | Mock / deterministic extraction |
+| `npm.cmd run test:phase3:unit` | Passed | Mock |
+| `npm.cmd run test:phase4:unit` | Passed | Mock |
+| `npm.cmd run test:phase5:unit` and related unit scripts | Passed | Mock |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with existing warnings | Not applicable |
+| `npm.cmd run build` | Passed | Mock configured |
+| Local `supabase migration up` on `127.0.0.1:55432` | Passed; applied `20270102050000_section_versions_and_commercial_terms.sql` | Not applicable |
+| Hosted migration, deploy, email, live Generate, browser Kora walkthrough | Not run | Owner asked not to deploy, send email or trigger paid AI. Local app servers were not running and no local Kora Pantry row was available in this pass. |
+
+## Simplified pricing and terms workflow — 2027-01-02
+
+**Implemented:** Intake notes and included supporting documents are extracted deterministically. When the amounts, currency, totals, payment schedule and validity agree, the commercial record is saved automatically and displayed. Confirmation is requested only for a real discrepancy. Missing amounts, payment schedule or validity ask only for those details. Pricing-mode tabs and the extra “Confirm pricing and terms” step were removed. Investment and Terms use the same version switcher and “Use this version” control as the other sections. Editor, preview and PDF continue to render the same canonical commercial values. Approval rules, lease fencing, exact money totals and the PDF commercial overlay are unchanged.
+
+**Migration:** `supabase/migrations/20270102060000_select_refreshed_commercial_sections.sql` selects the matching Investment and Terms versions after canonical refresh. Applied locally only.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `node --conditions=react-server --import tsx --test tests/unit/commercial-editor.test.ts` | Passed: clean extraction auto-applies NGN 2,400,000 and 50/30/20; conflicts block auto-apply; missing pricing stays missing; attention asks only for missing details | Mock / deterministic extraction |
+| `npm.cmd run test:phase3:unit` | Passed | Mock |
+| `npm.cmd run test:phase4:unit` | Passed; PDF still uses canonical commercial values and ignores unsupported investment prose | Mock |
+| `npm.cmd run test:phase5:unit`, `test:ui-corrections`, `test:intake-csv` | Passed | Mock |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with existing warnings | Not applicable |
+| `npm.cmd run build` | Passed | Mock configured |
+| Local `supabase migration up` on `127.0.0.1:55432` | Passed; applied `20270102060000_select_refreshed_commercial_sections.sql` | Not applicable |
+| Browser intake/editor walkthrough | Blocked: local production mock server opened the login page; no authenticated session was available in this pass | Mock configured; no Generate click |
+| Hosted migration, deploy, email, live Generate | Not run | Owner asked not to deploy or trigger paid AI generation |

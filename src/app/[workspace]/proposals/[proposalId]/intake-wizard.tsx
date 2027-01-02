@@ -13,6 +13,7 @@ import { formatFileSize, occupyingAttachmentCount, selectedGenerationCount, SUPP
 import { SparkleIcon } from "@/components/action-icons";
 import { GenerationModal } from "./generation-modal";
 import { UploadErrorModal, type UploadRejection } from "./upload-error-modal";
+import { CommercialConfirm } from "./commercial-confirm";
 
 type FileRow = { id: string; original_name: string; state: string; extraction_error: string | null; byte_size: number; include_in_generation?: boolean; downloadable?: boolean; retryable?: boolean };
 
@@ -119,7 +120,7 @@ export function IntakeWizard(props: {
         {field("client_name")}
         {field("client_email", "email")}
         {field("date_of_call", "date")}
-        <label className="full"><span>Salesperson name</span><input value={props.intake.salesperson_name} readOnly /></label>
+        {field("salesperson_name")}
         <div className="full">{field("client_needs_summary", "area")}</div>
       </div>}
       {props.step === 2 && <div className="dialog-form">
@@ -137,6 +138,7 @@ export function IntakeWizard(props: {
           </select>
         </label>
         {fieldError(props.issues, "currency") ? <span className="field-error" role="alert">{fieldError(props.issues, "currency")}</span> : null}
+        <CommercialConfirm orgId={props.orgId} proposalId={props.proposalId} commercial={props.commercial} disabled={props.disabled} filesKey={props.files.map((file) => `${file.id}:${file.state}:${file.include_in_generation !== false}`).join("|")} onCommercial={props.onCommercial} />
       </div>}
       {props.step === 4 && <div className="supporting-panel">
         <div className="supporting-heading">
