@@ -16,7 +16,7 @@ export type Reviewer = { user_id: string; full_name: string; role: string };
 export function ReviewDecisionPanel(props: { orgId: string; proposalId: string; versionId: string; expectedHash: string; canDecide: boolean; canReassign: boolean; reviewers: Reviewer[]; reviewerName?: string; versionNo?: number; changeCount?: number; remainingCount?: number; unsavedSections?: string[]; saving?: boolean }) {
   const [reason, setReason] = useState("");
   const [approvalNote, setApprovalNote] = useState("");
-  const [reviewerId, setReviewerId] = useState(props.reviewers[0]?.user_id ?? "");
+  const [reviewerId, setReviewerId] = useState("");
   const [reassignReason, setReassignReason] = useState("");
   const [message, setMessage] = useState("");
   const [working, setBusy] = useState(false);
@@ -61,7 +61,7 @@ export function ReviewDecisionPanel(props: { orgId: string; proposalId: string; 
       {changeCount > 0 ? <p className="form-hint">{changeCount} {changeCount === 1 ? "section needs" : "sections need"} changes, so the proposal cannot be approved. Submit your feedback, or accept {changeCount === 1 ? "that section" : "those sections"}.</p> : null}
       <div className="demo-actions stack"><button className="primary-button" type="button" disabled={busy || changeCount > 0 || remaining > 0} onClick={() => void decide("approved")}>Approve proposal</button><button className="quiet-button" type="button" disabled={busy} onClick={() => void decide("changes_requested")}>Submit feedback{changeCount > 0 ? ` (${changeCount})` : ""}</button><button className="quiet-button is-danger" type="button" disabled={busy} onClick={() => void decide("rejected")}>Reject proposal</button></div>
     </> : <p className="smalltext muted">This account cannot decide this version.</p>}
-    {props.canReassign && props.reviewers.length > 0 && <div className="demo-field"><h3>Reassign reviewer</h3><label>Eligible reviewer<select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{props.reviewers.map((reviewer) => <option value={reviewer.user_id} key={reviewer.user_id}>{reviewer.full_name} · {roleLabel(reviewer.role)}</option>)}</select></label><label>Reason<textarea value={reassignReason} maxLength={500} onChange={(event) => setReassignReason(event.target.value)} /></label><button className="quiet-button" type="button" disabled={busy} onClick={() => void reassign()}>Record reassignment</button></div>}
+    {props.canReassign && props.reviewers.length > 0 && <div className="demo-field"><h3>Reassign reviewer</h3><label>Eligible reviewer<select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}><option value="" disabled>Choose a reviewer</option>{props.reviewers.map((reviewer) => <option value={reviewer.user_id} key={reviewer.user_id}>{reviewer.full_name} · {roleLabel(reviewer.role)}</option>)}</select></label><label>Reason<textarea value={reassignReason} maxLength={500} onChange={(event) => setReassignReason(event.target.value)} /></label><button className="quiet-button" type="button" disabled={busy} onClick={() => void reassign()}>Record reassignment</button></div>}
     <p className="form-hint" role="status">{message}</p>
     {confirmDialog}
   </div>;

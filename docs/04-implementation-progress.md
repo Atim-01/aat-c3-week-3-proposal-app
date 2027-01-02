@@ -1525,3 +1525,20 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 | Production build in headless Chrome on the local stack: prepare, download, hash match, email preview and send, duplicate refusal, external record | Passed | Mock email |
 | Visual comparison with the reference: short, 10-page, light-colour and non-Latin-character samples | Passed | None |
 | Live email, live generation, historical Phase 3–5 replay suites | Not run | Not applicable |
+
+## Reviewer assignment fix — 2027-01-02
+
+**Root cause:** the submission panel preselected the first eligible reviewer, sorted by name, whenever it had no selection. It held the selection in its own state, so leaving the Review tab, reloading or starting a revision reset it, and the Owner was first in the list. Production audit records show all three affected submissions reached the server with the Owner's ID. The database, notifications, Approvals queue and permissions then followed that ID correctly.
+
+**Implemented:** there is no default reviewer. The choice survives tab changes, and a revision starts with the reviewer last assigned to the proposal. Assignments made before 2027-01-02 13:00 UTC are not carried forward, because they may have been defaulted. After a reload of a first version the author must choose again. An ineligible reviewer gives a specific error and nothing is submitted. The reassignment form no longer preselects anyone either.
+
+**Migration:** none. No existing proposal or assignment was changed.
+
+| Check | Result | Provider |
+|---|---|---|
+| All unit tests, including `reviewer-selection.test.ts` | Passed: 137/137 | Mock |
+| `tests/integration/reviewer-assignment.mjs` (rolled back): separate Owner, Manager and Sales Rep accounts; storage, audit, notification, queue, permissions, resubmission, history and PDF approver | Passed | None |
+| Four related integration suites | Passed | None |
+| Production build on the local stack in headless Chrome: tab change, deactivated reviewer, submission and resubmission to the Manager | Passed; one earlier run timed out on a local stall that did not recur | None; email disabled |
+| Typecheck, lint, production build | Passed; lint has 7 existing warnings | Not applicable |
+| Live submission in production, live email, live generation | Not run | Not applicable |

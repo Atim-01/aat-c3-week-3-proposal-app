@@ -5,6 +5,7 @@ import { privateJson, readJson } from "@/lib/supabase/response";
 import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
 import { containsInstructions } from "@/lib/ai/untrusted-text";
 import { attentionItems } from "@/lib/proposals/attention";
+import { submissionFailure } from "@/lib/proposals/reviewer-selection";
 import { evidenceFromFiles, extractFromDraft } from "@/lib/proposals/commercial-apply";
 
 const uuid = z.string().uuid();
@@ -57,7 +58,7 @@ export async function POST(request: Request, { params }: Context) {
     p_token_hash_hex: createHash("sha256").update(value.token).digest("hex"), p_fence: value.fence,
     p_reviewer_id: value.reviewerId, p_request_key: value.requestKey,
   });
-  if (error) return privateJson({ error: error.code === "42501" ? "Submission was denied. Verify your assigned owner status and current editing lease." : "Submission could not be completed. Refresh readiness and compare the latest revision." }, error.code === "42501" ? 403 : 409);
+  if (error) { const failure = submissionFailure(error); return privateJson({ error: failure.error }, failure.status); }
   await notifyWorkflowEvent(workspace.supabase, request, { orgId, eventKind: "proposal.submitted", resourceId: value.versionId });
   return privateJson({ submitted: true, result: data?.[0] ?? null });
 }
