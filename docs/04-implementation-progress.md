@@ -1098,3 +1098,73 @@ Owner request: raise the local generation limit so **Testing AI Generation** can
 | New live Generate after the input-cap raise | Not run | Left for the sales-rep user |
 
 Changes remain uncommitted.
+
+## Operations dashboard redesign — 2027-01-02
+
+**Implemented:** Rebuilt the Operations page as a workspace dashboard for owners, administrators, and managers. Summary cards show AI availability, monthly budget, amount spent, and remaining balance from `get_phase5_operations_overview`. Budget usage uses a progress bar. Status indicators cover AI generation, document processing, PDF generation, and email delivery. Recent generation activity, delivery history, and a Needs attention list use authorized proposal, file, generation, and delivery-history reads. Technical diagnostics sit in a collapsed Advanced details section. Currency is shown to two decimal places. Development labels such as phase, kill switch, and local provider were replaced with business language. Permissions, Inngest, authentication, database architecture, and budget limits were not changed.
+
+**Changed files:** `src/app/[workspace]/operations/page.tsx`, `src/app/[workspace]/operations/dashboard.tsx`, `src/lib/operations/overview.ts`, `src/app/globals.css`, `tests/unit/operations-dashboard.test.ts`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `node --conditions=react-server --import tsx --test tests/unit/operations-dashboard.test.ts` | Passed, 3/3 | Not applicable |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 6 existing warnings | Not applicable |
+| Browser: Duplicate Intake Lab Operations dashboard, advanced details, mobile layout | Passed | Live Claude adapter configured; no Claude call |
+| Browser: Logistics Operations | Not run | Current login is not a member of that workspace |
+
+## Operations page restore — 2027-01-02
+
+**Cause:** After a local Next.js 16.5.2 Turbopack compile, `/[workspace]/operations` started returning the root “Page unavailable” screen. Overview, settings, and audit still loaded for the same owner session. The operations overview RPC still succeeded when invoked as that owner. The local dev server was serving unmatched-route 404s for Operations until it was restarted.
+
+**Fix:** Temporary diagnostics were removed from `src/app/[workspace]/operations/page.tsx`. The live local app on `http://localhost:3002` was restarted. The redesigned Operations dashboard remains in place. Permissions, Inngest, authentication, database architecture, and budget limits were not changed.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd exec eslint` on operations files | Passed | Not applicable |
+| Browser: Duplicate Intake Lab Operations after restart | Passed, HTTP 200 | Live Claude adapter configured; no Claude call |
+| Server log: Logistics Operations after restart | Passed, HTTP 200 | Existing authorized session; no Claude call |
+
+## Production Inngest custom key priority — 2027-01-02
+
+**Implemented:** The server-side Inngest client now prefers `APP_INNGEST_EVENT_KEY` and `APP_INNGEST_SIGNING_KEY` over the integration-managed `INNGEST_*` keys, using the Inngest 4.28.1 client `eventKey` and `signingKey` options. The `/api/inngest` serve handler continues to use that client. Production still requires a signing key and still rejects `INNGEST_DEV`. Local development is unchanged when the custom variables are unset. The four registered functions, signature verification, authentication, and the Vercel Inngest integration were left in place. No secret values were read or printed.
+
+**Changed files:** `src/lib/inngest/client.ts`, `src/app/api/inngest/route.ts`, `.env.example`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `npm.cmd run lint` | Passed with 6 existing warnings | Not applicable |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run build` | Passed | Local `.env.local`; no Claude call |
+| Vercel production deploy `dpl_MHofhPEFs8KEVYbAg2mvWPtoykvw` | Passed, aliased to `https://aat-c3-week-3-proposal-app-five.vercel.app` | Production runtime |
+| Unsigned `GET /api/inngest` | 401, `X-Inngest-Sdk-Handled: true` | Signature verification on |
+| Out-of-band `PUT /api/inngest` | 200 Successfully registered | App signing key |
+| Cron `POST /api/inngest` after cutover | 206 on the new key; concurrent 401 Invalid signature from the previous key | Inngest Cloud |
+| Dashboard function list / real generation | Not run | Requires owner dashboard check; generation needs separate Claude approval |
+
+## Operations Advanced details layout — 2027-01-02
+
+**Implemented:** Restyled only the collapsed Advanced details section on the Operations page. The same workspace figures are grouped into four panels: AI generation service, usage records, operation counts, and delivery activity and history. Labels and values are aligned, usage and count figures use compact tables, status is shown with text badges, and copy uses plain English with correct singular and plural counts. Backend queries, permissions, budget logic, and the rest of the Operations page were left unchanged.
+
+**Changed files:** `src/app/[workspace]/operations/dashboard.tsx`, `src/lib/operations/overview.ts`, `src/app/globals.css`, `tests/unit/operations-dashboard.test.ts`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `node --conditions=react-server --import tsx --test tests/unit/operations-dashboard.test.ts` | Passed, 4/4 | Not applicable |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npx.cmd eslint` on the changed Operations files | Passed | Not applicable |
+| Browser: Duplicate Intake Lab Operations, collapsed default, expanded desktop and mobile | Passed | Live Claude adapter configured; no Claude call |
+
+## Operations Advanced details deduplication — 2027-01-02
+
+**Implemented:** Removed repeated Operations figures from the collapsed Advanced details section. The main dashboard is unchanged. Advanced details now keeps only unique technical information: generation job limits, usage records, delivery-event counts, and proposal-history counts for the last 30 days. Redundant status indicators, operation counts, budget summaries, connected-service restatement, and unfinished-delivery recovery rows were removed from Advanced details. Backend queries, permissions, budget logic, and the rest of the Operations page were left unchanged.
+
+**Changed files:** `src/app/[workspace]/operations/dashboard.tsx`, `src/app/globals.css`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `node --conditions=react-server --import tsx --test tests/unit/operations-dashboard.test.ts` | Passed, 4/4 | Not applicable |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npx.cmd eslint` on the changed Operations files | Passed | Not applicable |
+| Browser: Duplicate Intake Lab Operations, collapsed default, expanded desktop and mobile; Overview and Audit still open | Passed | Live Claude adapter configured; no Claude call |

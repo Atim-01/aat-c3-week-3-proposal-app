@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import type { RequestHandler } from "inngest/next";
 import { serve } from "inngest/next";
-import { inngest } from "@/lib/inngest/client";
+import { inngest, resolveInngestSigningKey } from "@/lib/inngest/client";
 import { proposalGenerationFunctions } from "@/lib/inngest/functions";
 
 export const runtime = "nodejs";
@@ -11,7 +11,7 @@ const handlers = serve({ client: inngest, functions: proposalGenerationFunctions
 function configurationFailure() {
   if (process.env.NODE_ENV !== "production") return null;
   if (process.env.INNGEST_DEV) return "INNGEST_DEV cannot be enabled in production.";
-  if (!process.env.INNGEST_SIGNING_KEY) return "The signed Inngest endpoint is not configured.";
+  if (!resolveInngestSigningKey()) return "The signed Inngest endpoint is not configured.";
   return null;
 }
 

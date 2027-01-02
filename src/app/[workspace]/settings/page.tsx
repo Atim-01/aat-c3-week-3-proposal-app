@@ -7,5 +7,5 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
   const { user, org, member } = await getWorkspaceContext(workspace);
   if (!user?.email_confirmed_at) redirect("/login");
   if (!org || !member || !["owner", "admin"].includes(member.role)) notFound();
-  return <section className="workspace-content"><div className="page-title-row"><div><p className="eyebrow">Workspace administration</p><h1>Workspace settings</h1></div><span className="role-pill">{member.role === "owner" ? "Organization owner" : "Administrator"}</span></div><SettingsPanel orgId={org.id} /></section>;
+  return <section className="workspace-content"><h1>Workspace settings</h1><SettingsPanel orgId={org.id} /></section>;
 }

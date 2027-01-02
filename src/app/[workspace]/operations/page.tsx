@@ -1,40 +1,117 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
+import { entries, record } from "@/lib/operations/overview";
+import { OperationsDashboard } from "./dashboard";
 
-type Entry = Record<string, unknown>;
-function record(value: unknown): Entry { return value && typeof value === "object" && !Array.isArray(value) ? value as Entry : {}; }
-function entries(value: unknown): Entry[] { return Array.isArray(value) ? value.map(record) : []; }
-function exactMicros(value: unknown) {
-  const raw = typeof value === "string" && /^\d+$/.test(value) ? BigInt(value) : BigInt(0);
-  const unit = BigInt(1_000_000);
-  return `USD ${raw / unit}.${String(raw % unit).padStart(6, "0")}`;
-}
+export const dynamic = "force-dynamic";
+
+type GenerationRow = {
+  id: string;
+  proposal_id: string;
+  kind: string;
+  section_key: string | null;
+  status: string;
+  last_error_code: string | null;
+  updated_at: string;
+};
 
 export default async function OperationsPage({ params }: { params: Promise<{ workspace: string }> }) {
   const { workspace } = await params;
   const { supabase, user, org, member } = await getWorkspaceContext(workspace);
   if (!user?.email_confirmed_at) redirect("/login");
   if (!org || !member || !["owner", "admin", "manager"].includes(member.role)) notFound();
+
   const { data, error } = await supabase.rpc("get_phase5_operations_overview", { p_org_id: org.id });
   if (error) notFound();
-  const overview = record(data); const generation = record(overview.generation); const budget = record(overview.organizationBudget); const delivery = record(overview.delivery);
-  const states = record(delivery.states); const recent = entries(delivery.recent); const usage = entries(generation.usage);
-  const generationStates = record(generation.states); const audit = entries(overview.auditCounts);
+  const overview = record(data);
+  const unresolved = entries(record(overview.delivery).recent);
 
-  return <main className="workspace-shell"><header className="workspace-header"><Link className="brand" href="/workspaces"><span className="brand-mark">P</span> Proposal Platform</Link><div className="header-actions"><Link href={`/${org.slug}/proposals`}>Proposals</Link><Link href={`/${org.slug}/team`}>Team</Link><form action="/api/auth/logout" method="post"><button className="quiet-button">Sign out</button></form></div></header>
-    <section className="workspace-content"><p className="eyebrow">Phase 5 operations · {org.display_name}</p><h1>Operations and recovery</h1>
-      <div className="team-grid">
-        <section className="team-section"><h2>Generation readiness</h2><p><strong>Kill switch:</strong> {generation.enabled === true ? "enabled" : "disabled"}</p><p><strong>Configured local provider:</strong> {String(generation.providerMode ?? "unavailable")}{generation.providerMode === "mock" ? " · synthetic" : ""}</p><p><strong>Project cap / reserved / committed:</strong> {exactMicros(generation.projectCapMicros)} / {exactMicros(generation.projectReservedMicros)} / {exactMicros(generation.projectCommittedMicros)}</p><p><strong>Organization cap / reserved / committed:</strong> {exactMicros(budget.monthlyCapMicros)} / {exactMicros(budget.reservedMicros)} / {exactMicros(budget.committedMicros)}</p><p><strong>Concurrent operation limits:</strong> {String(budget.activeLimit ?? "—")} organization · {String(budget.perUserActiveLimit ?? "—")} per user</p>
-          <h3>Generation state counts</h3>{Object.entries(generationStates).length ? Object.entries(generationStates).map(([name, count]) => <p key={name}>{name}: {String(count)}</p>) : <p className="empty-state">No generation operations recorded.</p>}
-        </section>
-        <section className="team-section"><h2>Provider usage ledger</h2>{usage.length ? usage.map((item) => <div className="file-row" key={`${String(item.providerMode)}-${String(item.state)}`}><strong>{String(item.providerMode)} · {String(item.state)}</strong><small>{String(item.entries)} entries · reserved {exactMicros(item.reservedMicros)} · estimate {exactMicros(item.estimatedMicros)}</small></div>) : <p className="empty-state">No usage entries recorded.</p>}
-          <h3>External provider status</h3><p>Real Claude: not run in this phase.</p><p>Live email: disabled.</p>
-        </section>
-      </div>
-      <section className="team-section"><h2>Delivery state counts</h2>{Object.entries(states).length ? Object.entries(states).map(([name, count]) => <span className="file-row" key={name}>{name}: {String(count)}</span>) : <p className="empty-state">No release or delivery operations recorded.</p>}
-        <h3>Open, failed, or uncertain operations</h3>{recent.length ? recent.map((item) => <div className="file-row" key={String(item.operationId)}><strong>{String(item.channel)} · {String(item.status)}{item.errorCode ? ` · ${String(item.errorCode)}` : ""}</strong><small>Reference {String(item.operationId)} · {String(item.updatedAt)}</small><Link href={`/${org.slug}/proposals/${String(item.proposalId)}`}>Open authorized proposal recovery view</Link></div>) : <p className="empty-state">No unresolved delivery operations.</p>}
-      </section>
-      <section className="team-section"><h2>Recent proposal audit counts</h2>{audit.length ? audit.map((item) => <div className="file-row" key={String(item.action)}><strong>{String(item.action)}</strong><small>{String(item.events)} events</small></div>) : <p className="empty-state">No proposal audit events recorded.</p>}</section>
-    </section></main>;
+  const [generationResult, pdfResult, fileResult, proposalResult, generationCountResult, pdfCountResult, fileCountResult] = await Promise.all([
+    supabase.from("generation_operations").select("id,proposal_id,kind,section_key,status,last_error_code,updated_at").eq("org_id", org.id).in("kind", ["generate_full", "regenerate_section"]).order("updated_at", { ascending: false }).limit(40),
+    supabase.from("generation_operations").select("id,proposal_id,kind,section_key,status,last_error_code,updated_at").eq("org_id", org.id).eq("kind", "export_pdf").order("updated_at", { ascending: false }).limit(40),
+    supabase.from("supporting_files").select("id,proposal_id,original_name,state,updated_at").eq("org_id", org.id).order("updated_at", { ascending: false }).limit(80),
+    supabase.from("proposals").select("id,title,client_id,status,updated_at").eq("org_id", org.id).is("archived_at", null).order("updated_at", { ascending: false }).limit(40),
+    supabase.from("generation_operations").select("status").eq("org_id", org.id).in("kind", ["generate_full", "regenerate_section"]),
+    supabase.from("generation_operations").select("status").eq("org_id", org.id).eq("kind", "export_pdf"),
+    supabase.from("supporting_files").select("state").eq("org_id", org.id),
+  ]);
+
+  const generationRows = (generationResult.data ?? []) as GenerationRow[];
+  const pdfRows = (pdfResult.data ?? []) as GenerationRow[];
+  const fileRows = fileResult.data ?? [];
+  const generationCountRows = generationCountResult.data ?? generationRows;
+  const pdfCountRows = pdfCountResult.data ?? pdfRows;
+  const fileCountRows = fileCountResult.data ?? fileRows;
+  const proposalRows = proposalResult.data ?? [];
+  const clientIds = [...new Set(proposalRows.map((proposal) => proposal.client_id))];
+  const { data: clients } = clientIds.length ? await supabase.from("clients").select("id,company_name").eq("org_id", org.id).in("id", clientIds) : { data: [] };
+  const clientNames = new Map((clients ?? []).map((client) => [client.id, client.company_name]));
+  const proposals = new Map(proposalRows.map((proposal) => [proposal.id, { id: proposal.id, title: proposal.title, clientName: clientNames.get(proposal.client_id) ?? "Client" }]));
+
+  const historyProposalIds = [...new Set([
+    ...unresolved.map((item) => String(item.proposalId ?? "")).filter(Boolean),
+    ...proposalRows.filter((proposal) => ["approved", "released"].includes(proposal.status)).map((proposal) => proposal.id),
+    ...pdfRows.map((row) => row.proposal_id),
+  ])].slice(0, 20);
+
+  const historyResults = await Promise.all(historyProposalIds.map(async (proposalId) => {
+    const result = await supabase.rpc("list_proposal_delivery_history", { p_org_id: org.id, p_proposal_id: proposalId, p_limit: 10 });
+    return result.error ? [] : entries(result.data).map((item) => ({
+      operationId: String(item.operationId ?? ""),
+      proposalId,
+      channel: String(item.channel ?? ""),
+      status: String(item.status ?? ""),
+      updatedAt: String(item.createdAt ?? item.acceptedAt ?? item.deliveredAt ?? ""),
+      errorCode: item.errorCode ? String(item.errorCode) : null,
+    }));
+  }));
+
+  const deliveryHistory = [...historyResults.flat(), ...unresolved.map((item) => ({
+    operationId: String(item.operationId ?? ""),
+    proposalId: String(item.proposalId ?? ""),
+    channel: String(item.channel ?? ""),
+    status: String(item.status ?? ""),
+    updatedAt: String(item.updatedAt ?? ""),
+    errorCode: item.errorCode ? String(item.errorCode) : null,
+  }))]
+    .filter((item, index, list) => item.operationId && list.findIndex((entry) => entry.operationId === item.operationId) === index)
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+
+  const missingProposalIds = [...new Set([
+    ...generationRows.map((row) => row.proposal_id),
+    ...pdfRows.map((row) => row.proposal_id),
+    ...fileRows.map((row) => row.proposal_id),
+    ...deliveryHistory.map((row) => row.proposalId),
+  ])].filter((id) => id && !proposals.has(id));
+  if (missingProposalIds.length) {
+    const { data: extraProposals } = await supabase.from("proposals").select("id,title,client_id").eq("org_id", org.id).in("id", missingProposalIds);
+    const extraClientIds = [...new Set((extraProposals ?? []).map((proposal) => proposal.client_id).filter((id) => !clientNames.has(id)))];
+    if (extraClientIds.length) {
+      const { data: extraClients } = await supabase.from("clients").select("id,company_name").eq("org_id", org.id).in("id", extraClientIds);
+      for (const client of extraClients ?? []) clientNames.set(client.id, client.company_name);
+    }
+    for (const proposal of extraProposals ?? []) {
+      proposals.set(proposal.id, { id: proposal.id, title: proposal.title, clientName: clientNames.get(proposal.client_id) ?? "Client" });
+    }
+  }
+
+  const loadWarning = [generationResult.error, pdfResult.error, fileResult.error, proposalResult.error, generationCountResult.error, pdfCountResult.error, fileCountResult.error].some(Boolean)
+    ? "Some operational activity could not be loaded. Summary figures from the workspace overview are still shown."
+    : "";
+
+  return <OperationsDashboard
+    workspace={org.slug}
+    workspaceName={org.display_name}
+    role={member.role}
+    overview={overview}
+    generationRows={generationRows}
+    pdfRows={pdfRows}
+    fileRows={fileRows}
+    generationCountRows={generationCountRows}
+    pdfCountRows={pdfCountRows}
+    fileCountRows={fileCountRows}
+    deliveryHistory={deliveryHistory}
+    proposals={proposals}
+    loadWarning={loadWarning}
+  />;
 }
