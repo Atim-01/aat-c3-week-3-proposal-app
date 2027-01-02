@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { proposalReference, statusLabel } from "@/lib/intake/fields";
-import { PdfExportPanel } from "./pdf-export-panel";
 import { DeliveryPanel } from "./delivery-panel";
 import { RevisionButton } from "./revision-button";
 import { DuplicateProposalButton } from "../duplicate-proposal-dialog";
@@ -12,6 +11,7 @@ import { SectionFeedback } from "../../review/section-feedback";
 import { ProposalDocumentPreview, statusBadgeClass } from "./proposal-preview";
 import { ProposalHistoryView } from "./history-view";
 import { DemoIcon } from "./demo-icons";
+import { approvedPdfFilename } from "@/lib/proposals/document-name";
 import type { ProposalSection } from "@/lib/db/database.types";
 
 type Entry = Record<string, unknown>;
@@ -24,6 +24,7 @@ export function FrozenWorkspace(props: { orgId: string; workspace: string; propo
   const client = record(snapshot.client);
   const salesperson = record(snapshot.salesperson);
   const sections = (Array.isArray(snapshot.sections) ? snapshot.sections : []) as ProposalSection[];
+  const pdfFilename = approvedPdfFilename({ clientName: client.companyName ?? props.clientName, title: record(snapshot.proposal).title ?? props.title, versionNo: props.versionNo });
   const approved = props.status === "approved" || props.status === "released";
   const preview = <ProposalDocumentPreview title={props.title} company={String(client.companyName ?? props.clientName)} contact={String(client.contactName ?? "")} email={String(client.contactEmail ?? "")} salesperson={String(salesperson.displayName ?? props.ownerName)} versionNo={props.versionNo} sections={sections} commercial={snapshot.commercial} />;
   const decision = record((Array.isArray(props.history) ? props.history : []).map(record).find((item) => item.versionId === props.versionId)?.decision);
@@ -54,7 +55,7 @@ export function FrozenWorkspace(props: { orgId: string; workspace: string; propo
       {!["in_review", "changes_requested", "rejected", "approved", "released"].includes(props.status) ? <p className="form-hint">{statusLabel(props.status)}</p> : null}
       {(props.canReassign && (props.reviewers ?? []).length > 0) ? <ReviewDecisionPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} expectedHash={props.snapshotHash} canDecide={false} canReassign={Boolean(props.canReassign)} reviewers={props.reviewers ?? []} reviewerName={props.reviewerName} versionNo={props.versionNo} /> : null}
     </aside></div> : null}
-    {tab === "delivery" && <div className="demo-split"><section className="demo-panel"><h2>Client-ready proposal</h2>{approved ? preview : <div className="demo-empty"><DemoIcon name="lock" /><p style={{ marginTop: 10 }}>Client delivery is available only after independent approval.</p><span className="demo-badge gray">Approval required</span></div>}</section><aside className="demo-panel"><h2>Delivery options</h2>{approved && props.canExport ? <><div className="demo-alert good"><DemoIcon name="check" /><div>Approved version {props.versionNo} · Ready for export.</div></div><div className="pdfnotice"><DemoIcon name="file" /><div><strong>{proposalReference(props.proposalId)}-v{props.versionNo}.pdf</strong><div className="tiny muted">Approved proposal document</div></div></div><PdfExportPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} /><DeliveryPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} canResolve={props.canResolveDelivery} /><div className="demo-outline">PDF export does not automatically mark a proposal as delivered.</div></> : <><div className="demo-alert"><DemoIcon name="lock" /><div>The current version has not been approved. Export and sending are locked.</div></div><div className="demo-actions stack"><button type="button" className="primary-button" disabled>Download PDF</button><button type="button" className="quiet-button" disabled>Send client email</button></div></>}</aside></div>}
+    {tab === "delivery" && <div className="demo-split"><section className="demo-panel"><h2>Client-ready proposal</h2>{approved ? preview : <div className="demo-empty"><DemoIcon name="lock" /><p style={{ marginTop: 10 }}>Client delivery is available only after independent approval.</p><span className="demo-badge gray">Approval required</span></div>}</section><aside className="demo-panel"><h2>Delivery options</h2>{approved && props.canExport ? <><div className="demo-alert good"><DemoIcon name="check" /><div>Approved version {props.versionNo}</div></div><div className="pdfnotice"><DemoIcon name="file" /><div><strong>{pdfFilename}</strong><div className="tiny muted">Approved proposal document</div></div></div><DeliveryPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} filename={pdfFilename} canResolve={props.canResolveDelivery} /></> : <><div className="demo-alert"><DemoIcon name="lock" /><div>The current version has not been approved. Export and sending are locked.</div></div><div className="demo-actions stack"><button type="button" className="primary-button" disabled>Download PDF</button><button type="button" className="quiet-button" disabled>Send proposal by email</button></div></>}</aside></div>}
     {tab === "history" && <ProposalHistoryView history={props.history} status={props.status} versionNo={props.versionNo} workspace={props.workspace} proposalId={props.proposalId} />}
   </div>;
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dispatchProposalDeliveryOutbox } from "@/lib/inngest/outbox";
 import { privateJson, readJson } from "@/lib/supabase/response";
 import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
 
@@ -13,6 +14,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   const { data, error } = await workspace.supabase.rpc("retry_proposal_email_delivery", {
     p_org_id: orgId, p_proposal_id: proposalId, p_operation_id: input.data.operationId,
   });
-  if (error) return privateJson({ error: "This delivery is not eligible for a safe pre-provider retry." }, 409);
+  if (error) return privateJson({ error: "This email cannot be retried safely." }, 409);
+  try { await dispatchProposalDeliveryOutbox(); } catch { /* The scheduled outbox dispatcher retries; the email stays queued. */ }
   return privateJson(data, 202);
 }

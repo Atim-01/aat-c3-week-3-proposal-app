@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createPrivilegedClient } from "@/lib/supabase/server";
 import { privateJson } from "@/lib/supabase/response";
 import { verifiedWorkspace } from "@/lib/proposals/server";
+import { approvedPdfFilename, attachmentDisposition } from "@/lib/proposals/document-name";
 
 export const runtime = "nodejs";
 export async function GET(_request: Request, { params }: { params: Promise<{ orgId: string; proposalId: string; artifactId: string }> }) {
@@ -22,12 +23,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ org
   if (bytes.byteLength !== meta.byteSize || digest !== meta.pdfSha256 || bytes.subarray(0, 5).toString("ascii") !== "%PDF-") return privateJson({ error: "The stored PDF failed integrity verification." }, 503);
   const { data: recorded, error: recordError } = await workspace.supabase.rpc("record_proposal_pdf_download", { p_org_id: orgId, p_artifact_id: artifactId, p_pdf_sha256_hex: digest, p_byte_size: bytes.byteLength });
   if (recordError || recorded !== true) return privateJson({ error: "PDF authorization changed before download." }, 403);
-  const title = typeof meta.title === "string" ? meta.title : "proposal";
-  const safeName = title.normalize("NFKD").replace(/[^\p{L}\p{N} ._-]+/gu, "").replace(/\s+/g, " ").trim().slice(0, 100) || "proposal";
-  const filename = `${safeName}-v${Number(meta.versionNo) || 1}-approved.pdf`;
+  const filename = approvedPdfFilename(meta);
   return new Response(bytes, { headers: {
     "Content-Type": "application/pdf", "Content-Length": String(bytes.byteLength),
-    "Content-Disposition": `attachment; filename="proposal-approved.pdf"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+    "Content-Disposition": attachmentDisposition(filename),
     "Cache-Control": "private, no-store, max-age=0", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff", "Vary": "Cookie",
   } });
 }

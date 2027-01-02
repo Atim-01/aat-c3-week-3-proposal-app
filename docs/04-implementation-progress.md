@@ -1485,3 +1485,25 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 | Signed-in browser walkthrough of the production build: request changes, revise, address, reopen, resubmit, re-review, approve; one notification per decision or resubmission | Passed. The AI reply was a saved synthetic section version, not a generation | None; email disabled |
 | Typecheck, lint, production build | Passed; lint has 7 existing warnings | Not applicable |
 | Historical Phase 3–5 replay suites (pinned to earlier schemas), live generation, live email | Not run | Not applicable |
+
+## Proposal delivery: email, PDF download and naming — 2027-01-02
+
+**Root causes, from production logs and read-only production data:**
+
+- *False status error:* a PDF is linked to its export while still `reserved`. The delivery panel asked for delivery details in that moment, got a 404, and never cleared the message although every later request succeeded.
+- *Download:* the first "Download PDF" button only queued an export and never downloaded the file. PDF and email jobs were also not dispatched immediately, so they waited for the one-minute schedule.
+- *Email missing:* sending needed a recipient and message confirmed in the draft. That step defaults to "export only", so the approved version had no frozen recipient although it had a client email.
+- *Salesperson name:* the approval snapshot preferred the owner's profile name over the name entered during intake.
+
+**Implemented:** One delivery panel with Download PDF, Send proposal by email and a collapsible Record external delivery. Download prepares the PDF if needed, then saves it after checking that it is a PDF. The sender sees the recipient, subject, message and attachment name and confirms the address. Downloads and attachments share one filename, for example `Kora Pantry Ltd - Logistics and Delivery Optimisation Proposal - V2.pdf`. New submissions freeze the intake salesperson name.
+
+**Recipient rule (owner-requested change):** a recipient and message frozen at approval always win. Otherwise the client email saved on the same version is used with the standard message. That field is immutable after submission, the sender cannot edit it, and the audit record names its source. Permissions, the one-send-per-version index, hash checks and history are unchanged.
+
+**Migration:** `supabase/migrations/20270102110000_proposal_delivery_recipient_and_names.sql` adds one private function and extends five functions. It changes no rows. Apply before deploying this code.
+
+| Check | Result | Provider |
+|---|---|---|
+| All `tests/unit/*.test.ts`, including `proposal-delivery-workflow.test.ts` | Passed: 120/120 | Mock |
+| `tests/integration/proposal-delivery.mjs` (rolled back): reserved PDF, permissions, recipient rules, duplicate sends, worker claims, history, unchanged snapshot | Passed | None |
+| Production build on the local stack in headless Chrome: prepare and download, SHA-256 and size match, salesperson name in the PDF, email preview and send, double click, duplicate refusal, external record | Passed | Mock; no email sent |
+| Live email to a client, live generation, historical Phase 3–5 replay suites | Not run | Not applicable |

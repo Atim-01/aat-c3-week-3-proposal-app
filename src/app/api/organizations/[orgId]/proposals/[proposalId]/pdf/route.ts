@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dispatchOutboxBatch } from "@/lib/inngest/outbox";
 import { privateJson, readJson } from "@/lib/supabase/response";
 import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
 
@@ -22,5 +23,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   if (!parsed.success) return privateJson({ error: "Export request is invalid." }, 400);
   const { data, error } = await workspace.supabase.rpc("create_proposal_pdf_export", { p_org_id: orgId, p_proposal_id: proposalId, p_version_id: parsed.data.versionId, p_request_key: parsed.data.requestKey });
   if (error) return privateJson({ error: "Only the current approved proposal version can be exported." }, 403);
+  try { await dispatchOutboxBatch(); } catch { /* The scheduled outbox dispatcher retries; the export stays queued. */ }
   return privateJson(data, 202);
 }

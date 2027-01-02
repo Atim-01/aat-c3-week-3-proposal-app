@@ -12,6 +12,7 @@ const request = {
   body: "Synthetic test only.",
   pdfBytes: pdf,
   pdfSha256: createHash("sha256").update(pdf).digest("hex"),
+  filename: "Synthetic Co - Synthetic Proposal - V2.pdf",
 };
 
 test("mock provider returns deterministic synthetic acceptance without a network provider", async () => {
@@ -115,7 +116,7 @@ test("smtp provider attaches the approved PDF and records a non-synthetic accept
     assert.match(sent[0]?.html ?? "", /Synthetic proposal review/);
     assert.match(sent[0]?.html ?? "", /Synthetic test only\./);
     assert.match(sent[0]?.html ?? "", /max-width:560px/);
-    assert.equal(sent[0]?.attachments?.[0]?.filename, "approved-proposal.pdf");
+    assert.equal(sent[0]?.attachments?.[0]?.filename, request.filename);
     assert.equal(sent[0]?.attachments?.[0]?.contentType, "application/pdf");
   } finally {
     if (previousFrom === undefined) delete process.env.EMAIL_FROM;

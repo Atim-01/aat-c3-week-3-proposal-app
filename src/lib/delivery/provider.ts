@@ -11,6 +11,7 @@ export type DeliveryRequest = {
   body: string;
   pdfBytes: Uint8Array;
   pdfSha256: string;
+  filename: string;
 };
 
 export type DeliveryReceipt = {
@@ -46,7 +47,7 @@ export type SmtpTransport = {
 };
 
 function assertDeliveryPayload(request: DeliveryRequest, invalidCode: string, integrityCode: string) {
-  if (!/^[0-9a-f-]{36}$/.test(request.operationId) || !request.recipient || !request.subject || !request.body || request.pdfBytes.byteLength < 1) {
+  if (!/^[0-9a-f-]{36}$/.test(request.operationId) || !request.recipient || !request.subject || !request.body || !request.filename || request.pdfBytes.byteLength < 1) {
     throw new DeliveryProviderFailure("definitive", invalidCode);
   }
   const digest = createHash("sha256").update(request.pdfBytes).digest("hex");
@@ -124,7 +125,7 @@ export class SmtpProposalEmailProvider implements ProposalEmailProvider {
         subject: request.subject,
         text: content.text,
         html: content.html,
-        attachments: [{ filename: "approved-proposal.pdf", content: Buffer.from(request.pdfBytes), contentType: "application/pdf" }],
+        attachments: [{ filename: request.filename, content: Buffer.from(request.pdfBytes), contentType: "application/pdf" }],
       });
       if (Array.isArray(info.rejected) && info.rejected.length > 0) throw new DeliveryProviderFailure("definitive", "smtp_recipient_rejected");
       if (!info.messageId && !(Array.isArray(info.accepted) && info.accepted.length > 0)) {

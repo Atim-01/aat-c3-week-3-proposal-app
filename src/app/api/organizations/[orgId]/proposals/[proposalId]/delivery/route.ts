@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { verifyPrivateApprovedArtifact } from "@/lib/delivery/artifact";
 import { proposalEmailDispatchMode } from "@/lib/delivery/config";
+import { dispatchProposalDeliveryOutbox } from "@/lib/inngest/outbox";
+import { approvedPdfFilename } from "@/lib/proposals/document-name";
 import { createPrivilegedClient } from "@/lib/supabase/server";
 import { privateJson, readJson } from "@/lib/supabase/response";
 import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
@@ -39,8 +41,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ orgI
   if (!input.success) return privateJson({ error: "Delivery status is unavailable." }, 400);
   const data = await preview(workspace, orgId, proposalId, input.data.versionId, input.data.artifactId);
   if (!data) return privateJson({ error: "Delivery status is unavailable." }, 404);
+  // Internal storage details stay on the server.
+  const artifact = artifactInfo(data.artifact);
   const { data: history, error: historyError } = await workspace.supabase.rpc("list_proposal_delivery_history", { p_org_id: orgId, p_proposal_id: proposalId, p_limit: 50 });
-  return privateJson({ ...data, emailMode: proposalEmailDispatchMode() ?? "disabled", history: historyError ? [] : history });
+  return privateJson({ ...data, artifact: artifact && { id: artifact.id, byteSize: artifact.byteSize }, filename: approvedPdfFilename(data), emailMode: proposalEmailDispatchMode() ?? "disabled", history: historyError ? [] : history });
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ orgId: string; proposalId: string }> }) {
@@ -55,16 +59,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   const current = await preview(workspace, orgId, proposalId, input.data.versionId, input.data.artifactId);
   const artifact = artifactInfo(current?.artifact);
   if (!current || current.current !== true || !["approved", "released"].includes(String(current.proposalStatus)) || current.emailAvailable !== true || !artifact || artifact.id !== input.data.artifactId) {
-    return privateJson({ error: "Only a current approved snapshot with its confirmed recipient and verified private PDF can be queued." }, 409);
+    return privateJson({ error: "Only the current approved proposal with a client email address can be sent." }, 409);
   }
   const admin = createPrivilegedClient();
-  if (!await verifyPrivateApprovedArtifact(admin, artifact.storagePath, artifact.pdfSha256, artifact.byteSize)) return privateJson({ error: "The approved PDF failed private artifact verification." }, 503);
+  if (!await verifyPrivateApprovedArtifact(admin, artifact.storagePath, artifact.pdfSha256, artifact.byteSize)) return privateJson({ error: "The approved PDF could not be verified. Nothing was sent or recorded." }, 503);
   const { data, error } = await admin.rpc("create_proposal_email_delivery_intent", {
     p_org_id: orgId, p_proposal_id: proposalId, p_version_id: input.data.versionId, p_artifact_id: artifact.id,
     p_actor_id: workspace.user.id, p_pdf_sha256_hex: artifact.pdfSha256, p_byte_size: artifact.byteSize,
     p_request_key: input.data.requestKey, p_provider_mode: providerMode,
   });
-  if (error) return privateJson({ error: "The exact approved email intent could not be created." }, 409);
+  if (error) return privateJson({ error: error.code === "23505" ? "This version has already been sent or recorded as delivered." : "The email could not be prepared. No email was sent." }, 409);
+  try { await dispatchProposalDeliveryOutbox(); } catch { /* The scheduled outbox dispatcher retries; the email stays queued. */ }
   return privateJson(data, 202);
 }
 
@@ -81,13 +86,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ orgI
     return privateJson({ error: "Only the exact current approved PDF can be recorded as released." }, 409);
   }
   const admin = createPrivilegedClient();
-  if (!await verifyPrivateApprovedArtifact(admin, artifact.storagePath, artifact.pdfSha256, artifact.byteSize)) return privateJson({ error: "The approved PDF failed private artifact verification." }, 503);
+  if (!await verifyPrivateApprovedArtifact(admin, artifact.storagePath, artifact.pdfSha256, artifact.byteSize)) return privateJson({ error: "The approved PDF could not be verified. Nothing was sent or recorded." }, 503);
   const { data, error } = await admin.rpc("record_external_proposal_delivery_verified", {
     p_org_id: orgId, p_proposal_id: proposalId, p_version_id: input.data.versionId, p_artifact_id: artifact.id,
     p_actor_id: workspace.user.id, p_pdf_sha256_hex: artifact.pdfSha256, p_byte_size: artifact.byteSize,
     p_request_key: input.data.requestKey, p_method: input.data.method, p_reported_at: new Date(input.data.reportedAt).toISOString(),
     p_reason: input.data.reason, p_note: input.data.note, p_confirmed: input.data.confirmed,
   });
-  if (error) return privateJson({ error: "The exact approved delivery record could not be verified." }, 409);
+  if (error) return privateJson({ error: error.code === "23505" ? "This version has already been sent or recorded as delivered." : "The delivery could not be recorded." }, 409);
   return privateJson(data);
 }

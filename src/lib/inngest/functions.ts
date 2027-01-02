@@ -6,6 +6,7 @@ import { createPrivilegedClient } from "@/lib/supabase/server";
 import { CandidateValidationError, validateAndBuildCandidate, validateContext, type OperationKind } from "@/lib/ai/context";
 import { ProviderFailure, createProposalProvider } from "@/lib/ai/provider";
 import type { GenerationContext, NarrativeSectionKey } from "@/lib/ai/schema";
+import { approvedPdfFilename } from "@/lib/proposals/document-name";
 import { renderApprovedProposalPdf } from "@/lib/pdf/render-approved-proposal";
 import { createProposalEmailProvider, DeliveryProviderFailure, type ProposalEmailProvider } from "@/lib/delivery/provider";
 import { inngest } from "./client";
@@ -169,7 +170,7 @@ export async function runClaimedProposalEmailDelivery(admin: DeliveryAdmin, oper
   try {
     const receipt = await provider.send({
       operationId, recipient: String(op.recipient ?? ""), subject: String(op.subject ?? ""), body: String(op.body ?? ""),
-      pdfBytes, pdfSha256,
+      pdfBytes, pdfSha256, filename: approvedPdfFilename(op),
     });
     const { data: finished, error: finishError } = await admin.rpc("finish_proposal_email_delivery", {
       p_operation_id: operationId, p_claim_id: claimId, p_outcome: "accepted", p_provider_message_id: receipt.providerMessageId,
