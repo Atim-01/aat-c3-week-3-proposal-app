@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useConfirm } from "@/components/confirm-dialog";
 import { roleLabel } from "@/lib/ui/labels";
 import { DemoIcon } from "./demo-icons";
 
@@ -15,6 +16,7 @@ export function SubmissionPanel(props: { orgId: string; proposalId: string; vers
   const [loadState, setLoadState] = useState<"loading" | "ready" | "failed" | "denied">("loading");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const { confirm, confirmDialog } = useConfirm();
   const endpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}/submission`;
   const refresh = useCallback(async () => {
     setLoadState("loading");
@@ -45,8 +47,8 @@ export function SubmissionPanel(props: { orgId: string; proposalId: string; vers
 
   async function submit() {
     if (!props.lease || !readiness?.ready || !reviewerId || props.pendingChanges) return;
-    if (!confirm("Submit this exact saved version for independent review? The version becomes immutable, its edit lease is revoked, and unfinished generation results will be marked stale.")) return;
-    setLoading(true); setStatus("Rechecking authorization, revision, lease and review readiness…");
+    if (!await confirm({ title: "Submit for review?", description: `${readiness.eligibleReviewers.find((item) => item.userId === reviewerId)?.fullName || "The assigned reviewer"} will review this saved version. You won’t be able to edit it after submitting, and any AI suggestions you haven’t used will no longer be available.`, confirmLabel: "Submit for review" })) return;
+    setLoading(true); setStatus("Checking that the proposal is ready…");
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
         versionId: props.versionId, expectedRevision: props.revision, ownerEpoch: props.ownerEpoch,
@@ -55,7 +57,7 @@ export function SubmissionPanel(props: { orgId: string; proposalId: string; vers
       }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) { setStatus(data.error ?? "Submission failed. Your saved draft remains unchanged."); await refresh(); return; }
-      setStatus("Submitted as an immutable version for independent review."); router.refresh();
+      setStatus("Submitted for review. This version can no longer be edited."); router.refresh();
     } finally { setLoading(false); }
   }
 
@@ -73,5 +75,6 @@ export function SubmissionPanel(props: { orgId: string; proposalId: string; vers
     {!props.lease && <p className="form-hint">Editing access is required to submit.</p>}
     <div className="demo-actions"><button type="button" className="quiet-button" disabled={loading} onClick={() => void refresh()}>Refresh checks</button><button type="button" className="primary-button" disabled={loading || !readiness?.ready || !props.canSubmit || props.pendingChanges || !reviewerId || !props.lease} onClick={() => void submit()}>{loading ? "Submitting…" : "Submit for review"}</button></div>
     <p className="form-hint" role="status">{status}</p>
+    {confirmDialog}
   </section>;
 }

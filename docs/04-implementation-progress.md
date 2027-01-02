@@ -1434,3 +1434,17 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 | Repository fixture documents checked for false positives | None flagged; two intentionally unreadable files skipped | None |
 | Typecheck, lint, production build | Passed; lint has 7 existing warnings | Not applicable |
 | Real Claude resistance to injected text, hosted proposals, database suites | Not run | Not applicable |
+
+## In-app confirmation dialogs — 2027-01-02
+
+**Implemented:** All seven native `confirm()` prompts (there were no `alert()` or `prompt()` calls) now use one shared dialog built on the existing `AppDialog`, with plain wording and named actions. Cancel has initial focus; Escape, the close button and the backdrop cancel. Autosave waits while a question is open, and file removal rechecks editing access after the answer, because an in-app dialog does not pause the page as a native one did.
+
+**Kept:** The browser's own "leave site?" warning when closing or reloading a tab with unsaved changes. Browsers do not allow it to be replaced.
+
+**Migration:** None.
+
+| Check | Result | Provider |
+|---|---|---|
+| All `tests/unit/*.test.ts`, including `confirm-dialog.test.ts` | Passed: 108/108 | Mock |
+| Real components in headless Chrome, desktop and 500px widths, stubbed network | Passed: 29/29 at each width | None |
+| Signed-in walkthrough of the hosted site | Not run | Not applicable |

@@ -1,8 +1,16 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useConfirm, type ConfirmOptions } from "@/components/confirm-dialog";
 import { roleLabel } from "@/lib/ui/labels";
 import { DemoIcon } from "../proposals/[proposalId]/demo-icons";
+
+type Decision = "approved" | "changes_requested" | "rejected";
+const DECISIONS: Record<Decision, ConfirmOptions & { done: string }> = {
+  approved: { title: "Approve this proposal?", description: "This version will be approved for client delivery. This decision cannot be changed.", confirmLabel: "Approve", done: "Proposal approved." },
+  changes_requested: { title: "Request changes?", description: "Your feedback will be shared with the proposal owner, who will need to submit a new version for review. This decision cannot be changed.", confirmLabel: "Request changes", done: "Changes requested." },
+  rejected: { title: "Reject this proposal?", description: "This version will be rejected and cannot be sent to the client. This decision cannot be changed.", confirmLabel: "Reject", danger: true, done: "Proposal rejected." },
+};
 
 type Reviewer = { user_id: string; full_name: string; role: string };
 export function ReviewDecisionPanel(props: { orgId: string; proposalId: string; versionId: string; expectedHash: string; canDecide: boolean; canReassign: boolean; reviewers: Reviewer[]; reviewerName?: string; versionNo?: number }) {
@@ -13,16 +21,17 @@ export function ReviewDecisionPanel(props: { orgId: string; proposalId: string; 
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const router = useRouter();
+  const { confirm, confirmDialog } = useConfirm();
   const endpoint = `/api/organizations/${props.orgId}/review/${props.proposalId}/${props.versionId}`;
-  async function decide(decision: "approved" | "changes_requested" | "rejected") {
+  async function decide(decision: Decision) {
     if (decision !== "approved" && reason.trim().length < 8) { setMessage("Enter a clear reason of at least eight characters."); return; }
-    if (!confirm(`Record ${decision.replaceAll("_", " ")} for this version? This decision cannot be changed.`)) return;
+    if (!await confirm(DECISIONS[decision])) return;
     setBusy(true);
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedHash: props.expectedHash, decision, reason, approvalNote: decision === "approved" ? approvalNote : "", requestKey: crypto.randomUUID() }) });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) { setMessage(data.error ?? "Decision was denied or the version is stale."); return; }
-      setMessage(`Recorded ${decision.replaceAll("_", " ")}.`); router.refresh();
+      if (!response.ok) { setMessage(data.error ?? "Your decision was not recorded. Refresh the page and try again."); return; }
+      setMessage(DECISIONS[decision].done); router.refresh();
     } finally { setBusy(false); }
   }
   async function reassign() {
@@ -45,5 +54,6 @@ export function ReviewDecisionPanel(props: { orgId: string; proposalId: string; 
     </> : <p className="smalltext muted">This account cannot decide this version.</p>}
     {props.canReassign && props.reviewers.length > 0 && <div className="demo-field"><h3>Reassign reviewer</h3><label>Eligible reviewer<select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)}>{props.reviewers.map((reviewer) => <option value={reviewer.user_id} key={reviewer.user_id}>{reviewer.full_name} · {roleLabel(reviewer.role)}</option>)}</select></label><label>Reason<textarea value={reassignReason} maxLength={500} onChange={(event) => setReassignReason(event.target.value)} /></label><button className="quiet-button" type="button" disabled={busy} onClick={() => void reassign()}>Record reassignment</button></div>}
     <p className="form-hint" role="status">{message}</p>
+    {confirmDialog}
   </div>;
 }

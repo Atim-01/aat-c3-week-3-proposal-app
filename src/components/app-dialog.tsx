@@ -9,6 +9,7 @@ export function AppDialog(props: {
   children: React.ReactNode;
   wide?: boolean;
   danger?: boolean;
+  describedBy?: string;
 }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -20,7 +21,8 @@ export function AppDialog(props: {
     if (!props.open) return;
     previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const node = dialogRef.current;
-    const initial = node?.querySelector<HTMLElement>("input:not([disabled]):not([type='hidden']), select:not([disabled]), textarea:not([disabled])")
+    const initial = node?.querySelector<HTMLElement>("[data-autofocus]")
+      ?? node?.querySelector<HTMLElement>("input:not([disabled]):not([type='hidden']), select:not([disabled]), textarea:not([disabled])")
       ?? node?.querySelector<HTMLElement>("button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])");
     initial?.focus();
     const onKey = (event: KeyboardEvent) => {
@@ -55,7 +57,7 @@ export function AppDialog(props: {
   if (!props.open) return null;
   return (
     <div className="app-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose(); }}>
-      <div ref={dialogRef} className={`app-dialog${props.wide ? " is-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={dialogRef} className={`app-dialog${props.wide ? " is-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={props.describedBy}>
         <div className="app-dialog-head">
           <h2 id={titleId} className={props.danger ? "is-danger" : undefined}>{props.title}</h2>
           <button type="button" className="app-dialog-close" aria-label="Close dialog" onClick={props.onClose}>×</button>

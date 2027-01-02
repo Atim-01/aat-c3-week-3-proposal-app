@@ -286,6 +286,8 @@ body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-ser
 .dialog-form .full,.dialog-form.two-col .full{grid-column:1/-1}
 .dialog-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:8px}
 .dialog-actions.stacked{display:grid}
+.confirm-description{margin:0 0 18px;color:#40364f;font-size:15px;line-height:1.55;overflow-wrap:anywhere}
+@media(max-width:640px){.confirm-actions>button{flex:1 1 140px;min-height:44px}}
 .danger-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:9px 16px;border:1px solid #fecaca;border-radius:9px;background:#fef2f2;color:#9f1239;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
 .status-banner{margin:0;padding:11px 13px;border:1px solid #e4ddf0;border-radius:10px;background:#f8f6fc;color:#41374f;font-size:14px}
 .status-banner.is-success{border-color:#a7f3d0;background:#ecfdf5;color:#065f46}
