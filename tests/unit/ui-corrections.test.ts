@@ -73,6 +73,7 @@ test("client dialogs keep required marks inline and expose restore", () => {
   assert.match(dialog, /onCloseRef/);
   assert.match(dialog, /input:not\(\[disabled\]\)/);
   assert.match(clientsUi, /Restore client/);
+  assert.match(clientsUi, /Assigned Sales Rep/);
   assert.match(clientsUi, /<span>Company name <span className="required-mark">\*<\/span><\/span>/);
 });
 

@@ -2,14 +2,14 @@ with rels(name,oid) as (
   select c.relname,c.oid from pg_class c join pg_namespace n on n.oid=c.relnamespace
   where n.nspname='public' and c.relname=any(array['clients','proposals','proposal_versions','proposal_contributors','draft_edit_leases','supporting_files'])
 ), signatures(sig) as (select unnest(array[
-  'public.create_client(uuid,text,text,text,text)','public.create_proposal(uuid,uuid,text,jsonb,jsonb)',
+  'public.create_client(uuid,text,text,text,text,uuid)','public.create_proposal(uuid,uuid,text,jsonb,jsonb)',
   'public.acquire_draft_lease(uuid,uuid,uuid,uuid,text,boolean)','public.heartbeat_draft_lease(uuid,uuid,uuid,uuid,text,bigint,bigint,integer)',
   'public.release_draft_lease(uuid,uuid,uuid,uuid,text,bigint)','public.save_draft(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,jsonb,jsonb)',
   'public.reassign_draft_owner(uuid,uuid,uuid,text)','public.archive_proposal(uuid,uuid)',
   'public.reserve_supporting_file(uuid,uuid,uuid,uuid,text,bigint,bigint,text,text,bigint,text)',
   'public.finalize_supporting_file(uuid,uuid,text,text,text)','public.begin_supporting_file_removal(uuid,uuid,uuid,uuid,uuid,text,bigint,bigint)',
   'public.delete_supporting_file(uuid,uuid,uuid,uuid,uuid,text,bigint,bigint)',
-  'public.update_client(uuid,uuid,text,text,text,text)','public.archive_client(uuid,uuid)'
+  'public.update_client(uuid,uuid,text,text,text,text,uuid,boolean)','public.archive_client(uuid,uuid)'
 ]))
 select
   (select count(*)=6 and bool_and((select relrowsecurity from pg_class where oid=rels.oid)) from rels) as all_phase2_tables_have_rls,

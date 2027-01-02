@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-label="Proposal Platform">
+  <defs>
+    <linearGradient id="mark" x1="2" y1="1" x2="30" y2="31" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9333ea"/>
+      <stop offset="1" stop-color="#5b21b6"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="9" fill="url(#mark)"/>
+  <path fill="#fff" fill-rule="evenodd" d="M10.2 7.6h6.55c3.55 0 5.7 2.05 5.7 5.2 0 3.16-2.16 5.22-5.7 5.22h-2.95v6.42H10.2V7.6zm3.6 2.85v4.78h2.78c1.55 0 2.42-.86 2.42-2.4 0-1.52-.87-2.38-2.42-2.38H13.8z"/>
+</svg>

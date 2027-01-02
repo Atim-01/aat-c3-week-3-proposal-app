@@ -59,7 +59,7 @@ export type Database = {
       organization_settings: Table<OrganizationSettingsRow>;
       invitations: Table<never>;
       audit_events: Table<{ id: string; org_id: string; actor_id: string | null; action: string; resource_type: string; resource_id: string | null; metadata: Record<string, unknown>; created_at: string }>;
-      clients: Table<{ org_id: string; id: string; company_name: string; contact_name: string; contact_email: string; industry: string; created_by: string; archived_at: string | null; created_at: string; updated_at: string }>;
+      clients: Table<{ org_id: string; id: string; company_name: string; contact_name: string; contact_email: string; industry: string; created_by: string; assigned_to: string | null; archived_at: string | null; created_at: string; updated_at: string }>;
       proposals: Table<{ org_id: string; id: string; client_id: string; title: string; status: ProposalStatus; owner_id: string; created_by: string; owner_epoch: number; current_version_id: string; archived_at: string | null; created_at: string; updated_at: string }>;
       proposal_versions: Table<{ org_id: string; proposal_id: string; id: string; version_no: number; revision: number; intake: Record<string, unknown>; commercial: Record<string, unknown>; proposal_document: ProposalDocument; client_snapshot: Record<string, unknown>; document_gaps: Json[]; document_warnings: Json[]; required_source_digests: Json[]; branding_snapshot: Record<string, unknown> | null; submitted_at: string | null; submitted_by: string | null; submission_request_id: string | null; frozen_snapshot: Record<string, unknown> | null; snapshot_hash: string | null; created_by: string; created_at: string; updated_at: string }>;
       proposal_review_assignments: Table<{ id: string; org_id: string; proposal_id: string; version_id: string; assignment_no: number; reviewer_id: string; assigned_by: string; reason: string; assigned_at: string }>;
@@ -89,10 +89,11 @@ export type Database = {
       preview_invitation: { Args: { p_token: string }; Returns: { workspace_name: string; requested_role: MembershipRole; inviter_name: string; intended_email: string; expires_at: string }[] };
       update_member_access: { Args: { p_org_id: string; p_user_id: string; p_new_role: MembershipRole | null; p_new_status: MembershipStatus | null }; Returns: undefined };
       transfer_ownership: { Args: { p_org_id: string; p_new_owner_id: string }; Returns: undefined };
-      create_client: { Args: { p_org_id: string; p_company_name: string; p_contact_name: string; p_contact_email: string; p_industry?: string }; Returns: string };
-      update_client: { Args: { p_org_id: string; p_client_id: string; p_company_name: string; p_contact_name: string; p_contact_email: string; p_industry?: string }; Returns: undefined };
+      create_client: { Args: { p_org_id: string; p_company_name: string; p_contact_name: string; p_contact_email: string; p_industry?: string; p_assigned_to?: string | null }; Returns: string };
+      update_client: { Args: { p_org_id: string; p_client_id: string; p_company_name: string; p_contact_name: string; p_contact_email: string; p_industry?: string; p_assigned_to?: string | null; p_set_assignment?: boolean }; Returns: undefined };
       archive_client: { Args: { p_org_id: string; p_client_id: string }; Returns: undefined };
       restore_client: { Args: { p_org_id: string; p_client_id: string }; Returns: undefined };
+      list_assignable_sales_reps: { Args: { p_org_id: string }; Returns: { user_id: string; full_name: string; email: string }[] };
       create_proposal: { Args: { p_org_id: string; p_client_id: string; p_title: string; p_intake: Record<string, unknown>; p_commercial: Record<string, unknown> }; Returns: { proposal_id: string; version_id: string }[] };
       duplicate_proposal_intake: { Args: { p_org_id: string; p_source_proposal_id: string; p_title?: string | null }; Returns: { proposal_id: string; version_id: string }[] };
       acquire_draft_lease: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string; p_client_instance_id: string; p_token_hash_hex: string; p_takeover?: boolean }; Returns: { acquired: boolean; fence: number | null; owner_epoch: number; revision: number; expires_at: string | null; read_only_reason: string | null }[] };

@@ -71,6 +71,8 @@ test("clients and proposals screens use the directory table layout", () => {
   assert.match(clientsUi, /\+ Add client/);
   assert.match(clientsUi, /directory-table/);
   assert.match(clientsUi, /Archived/);
+  assert.match(clientsUi, /Assigned Sales Rep/);
+  assert.match(clientsUi, /assignedSalesRepId/);
   assert.match(proposalsUi, /Proposal and client/);
   assert.match(proposalsUi, /Assigned reviews/);
   assert.match(editorUi, /Intake/);

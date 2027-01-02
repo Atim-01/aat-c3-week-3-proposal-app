@@ -1247,3 +1247,36 @@ Changes remain uncommitted.
 | `npm.cmd run build` | Passed | Local `.env.local`; no Claude or live SMTP call |
 | Browser: invitation and proposal HTML previews on desktop and 390px | Passed. Shared header, heading, body, CTA, footer, and container styles matched the specified typography. | Local HTML preview; no email sent |
 | Live invitation or proposal email | Not run | Requires owner-triggered send |
+
+## Favicon and workspace switcher chevron — 2027-01-02
+
+**Implemented:** Added a Proposal Platform favicon using the existing purple **P** brand mark, plus an Apple touch icon. The workspace switcher chevron is now a small SVG centered inside the select, with enough right padding that the workspace name does not collide with it. A later CSS rule that pinned the old Unicode chevron to the bottom of the control was removed.
+
+**Changed files:** `src/app/favicon.ico`, `src/app/icon.svg`, `src/app/apple-icon.png`, `src/components/workspace-shell.tsx`, `src/app/globals.css`, `proxy.ts`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `/login` head icon tags | Passed: `/favicon.ico`, `/icon.svg`, `/apple-icon.png` | Local app on `http://localhost:3002` |
+| `/favicon.ico`, `/icon.svg`, `/apple-icon.png` | Passed: HTTP 200 | Local app |
+| Browser: workspace switcher on Overview, Proposals, and the 390px sidebar | Passed. Chevron is vertically centered inside the select with a 10px right inset. | Local signed-in workspace session |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 7 existing warnings | Not applicable |
+| `npm.cmd run build` | Passed; `/icon.svg` and `/apple-icon.png` included | Local `.env.local`; no Claude or live SMTP call |
+
+## Client Sales Rep assignment — 2027-01-02
+
+**Implemented:** Owners, admins and sales managers can assign or reassign an existing workspace client to an active Sales Rep. Create Client and Edit Client include an Assigned Sales Rep dropdown. The clients directory and a client details dialog show the current assignee. Sales Reps can read clients they created, clients assigned to them, and clients attached to proposals they own, and they can start a proposal from an assigned client. Existing client rows stay unassigned. Direct table writes remain denied. Assignment is tenant-scoped to an active `sales_rep` membership. Hosted migration and deployment were not run.
+
+**Changed files:** `supabase/migrations/20270102020000_client_sales_rep_assignment.sql`, `src/app/api/organizations/[orgId]/clients/route.ts`, `src/app/api/organizations/[orgId]/clients/[clientId]/route.ts`, `src/app/[workspace]/clients/panel.tsx`, `src/lib/db/database.types.ts`, `tests/integration/client-assignment.mjs`, `tests/integration/phase2-security-audit.sql`, `tests/integration/hosted-phase2-readonly-diagnostic.sql`, `tests/unit/ui-corrections.test.ts`, `tests/unit/intake-csv.test.ts`, `README.md`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| Local `supabase migration up` on `127.0.0.1:55432` and Phase 5 replay `127.0.0.1:57342` | Passed | Not applicable |
+| `node tests/integration/client-assignment.mjs` | Passed | Mock; no Claude call |
+| `npm.cmd run test:ui-corrections` | Passed, 12/12 | Not applicable |
+| `npm.cmd run test:intake-csv` | Passed, 6/6 | Not applicable |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with existing warnings | Not applicable |
+| `npm.cmd run build` | Passed | Local `.env.local`; no Claude or live SMTP call |
+| Browser: owner Clients list, details dialog, create/edit assignment dropdown, New proposal client list | Passed on `http://localhost:3002`. The open workspace had no Sales Reps, so the dropdown listed Unassigned only. Assignment, reassignment, visibility and proposal-create checks ran in the integration suite. | Local signed-in owner session |
+| Hosted migration or deploy | Not run | Owner asked not to deploy |

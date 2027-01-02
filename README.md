@@ -73,6 +73,10 @@ A readable proposal can be duplicated from the proposal list or workspace. Dupli
 
 The Duplicate intake control follows the current create UI and is hidden for administrators. The database still requires a readable source, an active usable client, and a valid committed intake/commercial payload. Apply the additive local migrations `20270101200000_duplicate_proposal_intake.sql` and `20270101201000_duplicate_proposal_intake_qualify.sql` before using this flow. Hosted databases are not migrated without owner approval.
 
+## Client assignment
+
+Owners, admins and sales managers can assign an existing client to an active Sales Rep in the same workspace from the Create Client and Edit Client forms. Sales Reps can see clients they created or are assigned to, and they can start proposals for those clients. Existing client records stay unassigned until someone with assignment permission chooses a Sales Rep. Apply the additive local migration `20270102020000_client_sales_rep_assignment.sql` before using this flow. Hosted databases are not migrated without owner approval.
+
 ## Validation commands
 
 ```powershell

@@ -40,7 +40,7 @@ order by table_name,column_name;
 -- and an empty search_path in security_configuration. (The legacy 2-arg delete
 -- overload is intentionally denied to authenticated after migration 160000.)
 with expected(signature,legacy_delete) as (values
- ('public.create_client(uuid,text,text,text,text)',false),
+ ('public.create_client(uuid,text,text,text,text,uuid)',false),
  ('public.create_proposal(uuid,uuid,text,jsonb,jsonb)',false),
  ('public.acquire_draft_lease(uuid,uuid,uuid,uuid,text,boolean)',false),
  ('public.heartbeat_draft_lease(uuid,uuid,uuid,uuid,text,bigint,bigint,integer)',false),
@@ -52,7 +52,7 @@ with expected(signature,legacy_delete) as (values
  ('public.finalize_supporting_file(uuid,uuid,text,text,text)',false),
  ('public.begin_supporting_file_removal(uuid,uuid,uuid,uuid,uuid,text,bigint,bigint)',false),
  ('public.delete_supporting_file(uuid,uuid,uuid,uuid,uuid,text,bigint,bigint)',false),
- ('public.update_client(uuid,uuid,text,text,text,text)',false),
+ ('public.update_client(uuid,uuid,text,text,text,text,uuid,boolean)',false),
  ('public.archive_client(uuid,uuid)',false),
  ('public.delete_supporting_file(uuid,uuid)',true)
 ), resolved as (
