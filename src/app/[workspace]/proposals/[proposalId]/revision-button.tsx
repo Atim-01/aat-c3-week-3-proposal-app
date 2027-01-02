@@ -6,7 +6,7 @@ export function RevisionButton(props: { orgId: string; proposalId: string; versi
   const [message, setMessage] = useState("");
   const router = useRouter();
   async function start() {
-    if (!confirm("Start an editable revision from this immutable reviewed version? The approved snapshot and decision history will remain unchanged. Supporting files must be reattached and verified.")) return;
+    if (!confirm("Start an editable revision from this immutable reviewed version? The approved snapshot and decision history will remain unchanged. Supporting documents are not carried over; you can attach them again if needed.")) return;
     setBusy(true);
     try {
       const response = await fetch(`/api/organizations/${props.orgId}/proposals/${props.proposalId}/revision`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, expectedHash: props.snapshotHash, requestKey: crypto.randomUUID() }) });

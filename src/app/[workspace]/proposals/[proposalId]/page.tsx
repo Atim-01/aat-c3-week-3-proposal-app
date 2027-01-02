@@ -29,7 +29,7 @@ export default async function ProposalPage({ params, searchParams }: { params: P
   const canResolveDelivery = membership.role === "owner" || membership.role === "admin" || membership.role === "manager";
   const ownerName = ownerProfile?.full_name || ownerProfile?.email || "Assigned owner";
   const reviewerName = reviewerProfile?.full_name || reviewerProfile?.email || "";
-  const gaps = (Array.isArray(version.document_gaps) ? version.document_gaps : []).flatMap((gap) => gap && typeof gap === "object" && "message" in gap ? [{ field: String((gap as { field?: unknown }).field ?? ""), message: String((gap as { message?: unknown }).message ?? "") }] : []);
+  const gaps = (Array.isArray(version.document_gaps) ? version.document_gaps : []).flatMap((gap) => gap && typeof gap === "object" && "message" in gap ? [{ field: String((gap as { field?: unknown }).field ?? ""), kind: String((gap as { kind?: unknown }).kind ?? ""), message: String((gap as { message?: unknown }).message ?? "") }] : []);
   let canDecide = false;
   if (frozenSnapshot && version.snapshot_hash && proposal.status === "in_review") {
     const { data: detail } = await supabase.rpc("get_proposal_review_detail", { p_org_id: org.id, p_proposal_id: proposal.id, p_version_id: version.id });

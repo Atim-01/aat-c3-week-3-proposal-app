@@ -71,7 +71,6 @@ export function IntakeWizard(props: {
     commercial: props.commercial,
     savedIntake: props.savedIntake,
     savedCommercial: props.savedCommercial,
-    files: props.files,
     supportingStepAcknowledged: props.supportingStepAcknowledged,
   });
   const currency = String(props.commercial.currency ?? "USD");

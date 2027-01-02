@@ -2,6 +2,7 @@ import { z } from "zod";
 import { privateJson, readJson } from "@/lib/supabase/response";
 import { hashOpaque, sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
 import { autoAppliedCommercial, extractFromDraft } from "@/lib/proposals/commercial-apply";
+import { commercialSectionsStale } from "@/lib/proposals/canonical-sections";
 
 const applySchema = z.object({
   versionId: z.string().uuid(),
@@ -20,7 +21,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ org
   if (!proposal) return privateJson({ error: "Proposal unavailable." }, 404);
   const [{ data: version }, { data: files }] = await Promise.all([
     context.supabase.from("proposal_versions").select("id,intake,commercial,revision").eq("org_id", orgId).eq("proposal_id", proposalId).eq("id", proposal.current_version_id).maybeSingle(),
-    context.supabase.from("supporting_files").select("original_name,extracted_text,include_in_generation,state").eq("org_id", orgId).eq("proposal_id", proposalId).eq("version_id", proposal.current_version_id),
+    context.supabase.from("supporting_files").select("original_name,extracted_text,include_in_generation,state").eq("org_id", orgId).eq("proposal_id", proposalId).eq("version_id", proposal.current_version_id).order("created_at"),
   ]);
   if (!version) return privateJson({ error: "Current draft version unavailable." }, 404);
   const intake = (version.intake ?? {}) as Record<string, unknown>;
@@ -39,15 +40,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   const parsed = applySchema.safeParse(raw);
   if (!parsed.success) return privateJson({ error: "Acquire the current edit lease before saving pricing from the intake." }, 400);
   const [{ data: version }, { data: files }] = await Promise.all([
-    context.supabase.from("proposal_versions").select("id,intake,commercial,revision").eq("org_id", orgId).eq("proposal_id", proposalId).eq("id", parsed.data.versionId).maybeSingle(),
-    context.supabase.from("supporting_files").select("original_name,extracted_text,include_in_generation,state").eq("org_id", orgId).eq("proposal_id", proposalId).eq("version_id", parsed.data.versionId),
+    context.supabase.from("proposal_versions").select("id,intake,commercial,revision,proposal_document").eq("org_id", orgId).eq("proposal_id", proposalId).eq("id", parsed.data.versionId).maybeSingle(),
+    context.supabase.from("supporting_files").select("original_name,extracted_text,include_in_generation,state").eq("org_id", orgId).eq("proposal_id", proposalId).eq("version_id", parsed.data.versionId).order("created_at"),
   ]);
   if (!version) return privateJson({ error: "Current draft version unavailable." }, 404);
   const intake = (version.intake ?? {}) as Record<string, unknown>;
   const commercial = (version.commercial ?? {}) as Record<string, unknown>;
   const extraction = extractFromDraft({ intake, commercial, files });
   const applied = autoAppliedCommercial(commercial, extraction);
-  if (!applied) return privateJson({ extraction, commercial, revision: version.revision, applied: false });
+  if (!applied) {
+    const sections = (version.proposal_document as { sections?: { key: string; body: string }[] } | null)?.sections;
+    return privateJson({ extraction, commercial, revision: version.revision, applied: false, sectionsStale: commercialSectionsStale(commercial, sections) });
+  }
   const { data, error } = await context.supabase.rpc("save_draft", {
     p_org_id: orgId, p_proposal_id: proposalId, p_version_id: parsed.data.versionId,
     p_client_instance_id: parsed.data.instanceId, p_token_hash_hex: hashOpaque(parsed.data.token),

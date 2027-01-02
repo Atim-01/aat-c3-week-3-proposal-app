@@ -1,5 +1,4 @@
-import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
-import { previewTermsBody } from "@/lib/proposals/canonical-sections";
+import { SectionContent } from "./section-content";
 import type { ProposalSection } from "@/lib/db/database.types";
 
 export const proposalSectionLabels: Record<string, string> = {
@@ -15,11 +14,6 @@ export const proposalSectionLabels: Record<string, string> = {
   next_steps: "Next steps",
 };
 export const proposalSectionOrder = Object.keys(proposalSectionLabels);
-
-type RecordValue = Record<string, unknown>;
-function record(value: unknown): RecordValue {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as RecordValue : {};
-}
 
 export function statusBadgeClass(status: string) {
   if (status === "approved" || status === "released") return "demo-badge green";
@@ -40,7 +34,6 @@ export function ProposalDocumentPreview(props: {
   commercial?: unknown;
   emptyMessage?: string;
 }) {
-  const commercial = record(props.commercial);
   const hasContent = props.sections.some((section) => section.body.trim());
   if (!hasContent) {
     return <div className="demo-empty">{props.emptyMessage ?? "Generate the proposal and select a version for each section before submitting."}</div>;
@@ -58,19 +51,9 @@ export function ProposalDocumentPreview(props: {
       </div>
     </div>
     {proposalSectionOrder.map((key, index) => {
-      const section = props.sections.find((item) => item.key === key);
-      if (key === "investment") {
-        const frozenInvestment = section?.body ?? "";
-        const canonicalInvestment = formatCanonicalCommercial(commercial);
-      const body = commercial.kind === "fixed" || commercial.kind === "range" || !frozenInvestment
-        ? (frozenInvestment && frozenInvestment === canonicalInvestment ? frozenInvestment : canonicalInvestment)
-        : frozenInvestment;
-        if (!body.trim()) return null;
-        return <section key={key}><h3>{String(index + 1).padStart(2, "0")} · {proposalSectionLabels[key]}</h3><p>{body}</p></section>;
-      }
-      const body = key === "terms" ? previewTermsBody(commercial, section?.body ?? "") : section?.body ?? "";
-      if (!body.trim()) return null;
-      return <section key={key}><h3>{String(index + 1).padStart(2, "0")} · {proposalSectionLabels[key]}</h3><p>{body}</p></section>;
+      const body = props.sections.find((item) => item.key === key)?.body ?? "";
+      if (!body.trim() && key !== "investment" && key !== "terms") return null;
+      return <section key={key}><h3>{String(index + 1).padStart(2, "0")} · {proposalSectionLabels[key]}</h3><SectionContent sectionKey={key} body={body} commercial={props.commercial} /></section>;
     })}
   </article>;
 }

@@ -1378,3 +1378,26 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 | Local `supabase migration up` on `127.0.0.1:55432` | Passed; applied `20270102060000_select_refreshed_commercial_sections.sql` | Not applicable |
 | Browser intake/editor walkthrough | Blocked: local production mock server opened the login page; no authenticated session was available in this pass | Mock configured; no Generate click |
 | Hosted migration, deploy, email, live Generate | Not run | Owner asked not to deploy or trigger paid AI generation |
+
+## Commercial accuracy and editor presentation — 2027-01-02
+
+**Root cause:** The hosted Kora Pantry draft still had `commercial.kind = "tbd"`. Extraction pooled the intake and every document, so the same five fees were counted twice, the client's "total within NGN 2,500,000" was read as a price, and payment schedules were compared by wording instead of percentage. Any one false conflict blocked the whole commercial save, so Terms showed "to be confirmed".
+
+**Implemented:** Each source is read separately and amounts are classified as item, total, budget, instalment, discount or tax before sources are compared. Conflicts are per field, so a disputed schedule no longer blocks an agreed price. Conditions are taken only from supplied text. Existing drafts are upgraded when the assigned owner opens them with an edit lease; a saved price is never replaced. Editor, preview, review and PDF share one section renderer. A section rewrite that introduces an unconfirmed amount is rejected.
+
+**Migration:** None.
+
+## Optional supporting documents — 2027-01-02
+
+**Root cause:** `private.proposal_submission_blockers` refused submission while any document was not `ready`, until every document of the previous version was reattached, and when a cited document later became unavailable. Intake step 4 also stopped while a document was processing.
+
+**Implemented:** Only documents that are ready and included are used for generation, regeneration, commercial extraction and the frozen source list. No document state blocks generation, submission, approval, PDF export or delivery. A document that finishes processing during a generation stays excluded until the user includes it, so that generation does not become stale. Citations to another version's document or an unknown source are still refused; lease, independent reviewer, snapshot hash and approval checks are unchanged. This replaces the earlier rule that a revision must reattach its sources.
+
+**Migration:** `supabase/migrations/20270102070000_optional_supporting_documents.sql` (function bodies and one column comment). Applied locally only; hosted application needs owner authorization.
+
+| Check | Result | Provider |
+|---|---|---|
+| `node tests/integration/optional-supporting-documents.mjs` | Failed before the migration with `source_processing`; passed after it. One rolled-back transaction: generation context, submission, snapshot, approval, PDF export request, revision, and refused self-review, lease, early export and foreign citation | None |
+| All `tests/unit/*.test.ts` | Passed: 93/93 | Mock |
+| Typecheck, lint, production build | Passed; lint has 7 existing warnings | Not applicable |
+| Disposable Phase 3–5 replay suites, signed-in browser walkthrough, live Generate, live email | Not run | Not applicable |

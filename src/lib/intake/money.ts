@@ -20,5 +20,5 @@ export function minorToMajor(raw: string): string {
 
 export function formatMinorAmount(currency: string, minor: string): string {
   const major = minorToMajor(minor);
-  return major ? `${currency} ${major}` : `${currency} —`;
+  return major ? `${currency} ${major.replace(/\B(?=(\d{3})+(?=\.))/g, ",")}` : `${currency} —`;
 }

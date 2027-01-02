@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { proposalReference, statusLabel } from "@/lib/intake/fields";
-import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
-import { previewTermsBody } from "@/lib/proposals/canonical-sections";
+import { SectionContent } from "./section-content";
 import { PdfExportPanel } from "./pdf-export-panel";
 import { DeliveryPanel } from "./delivery-panel";
 import { RevisionButton } from "./revision-button";
@@ -28,14 +27,7 @@ export function FrozenWorkspace(props: { orgId: string; workspace: string; propo
   const approved = props.status === "approved" || props.status === "released";
   const preview = <ProposalDocumentPreview title={props.title} company={String(client.companyName ?? props.clientName)} contact={String(client.contactName ?? "")} email={String(client.contactEmail ?? "")} salesperson={String(salesperson.displayName ?? props.ownerName)} versionNo={props.versionNo} sections={sections} commercial={snapshot.commercial} />;
   const currentKey = proposalSectionOrder[Math.min(reviewSection, proposalSectionOrder.length - 1)] ?? "executive_summary";
-  const currentSection = sections.find((item) => item.key === currentKey);
-  const currentBody = currentKey === "investment"
-    ? (() => {
-      const commercial = record(snapshot.commercial);
-      const frozenInvestment = currentSection?.body ?? "";
-      return commercial.kind === "fixed" || commercial.kind === "range" || !frozenInvestment.startsWith("Currency:") ? formatCanonicalCommercial(commercial) : frozenInvestment;
-    })()
-    : currentKey === "terms" ? previewTermsBody(snapshot.commercial, currentSection?.body ?? "") : currentSection?.body ?? "";
+  const currentBody = sections.find((item) => item.key === currentKey)?.body ?? "";
 
   return <div className="proposal-workspace">
     <header className="proposalhead">
@@ -61,7 +53,7 @@ export function FrozenWorkspace(props: { orgId: string; workspace: string; propo
         <section className="demo-panel review-sections"><h3>Proposal sections</h3><div className="section-list">{proposalSectionOrder.map((key, index) => <button key={key} type="button" className={index === reviewSection ? "active" : ""} onClick={() => setReviewSection(index)}><span>{proposalSectionLabels[key]}</span><span className="review-dot pending" title="Not reviewed">○</span></button>)}</div></section>
         <section className="demo-panel review-current">
           <div className="demo-between"><div><span className="labeltop">Section {reviewSection + 1} of {proposalSectionOrder.length}</span><h2 style={{ margin: 0 }}>{proposalSectionLabels[currentKey]}</h2></div></div>
-          <div className="review-body">{currentBody || "This section is empty in the frozen snapshot."}</div>
+          <div className="review-body">{currentBody.trim() || currentKey === "investment" || currentKey === "terms" ? <SectionContent sectionKey={currentKey} body={currentBody} commercial={snapshot.commercial} /> : "This section is empty."}</div>
           <div className="wizardfoot"><button type="button" className="quiet-button" disabled={reviewSection === 0} onClick={() => setReviewSection((value) => Math.max(0, value - 1))}>← Previous</button><button type="button" className="quiet-button" disabled={reviewSection === proposalSectionOrder.length - 1} onClick={() => setReviewSection((value) => Math.min(proposalSectionOrder.length - 1, value + 1))}>Next section →</button></div>
         </section>
         <section className="demo-panel review-decision"><ReviewDecisionPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} expectedHash={props.snapshotHash} canDecide={props.canDecide} canReassign={Boolean(props.canReassign)} reviewers={props.reviewers ?? []} reviewerName={props.reviewerName} versionNo={props.versionNo} /></section>

@@ -43,10 +43,10 @@ test("each intake step requires only its own required fields and keeps optional 
   assert.ok(validateIntakeStep(3, { ...completeIntake, proposed_timeline: "", estimated_pricing: "" }, defaultCommercial()).some((issue) => issue.field === "proposed_timeline"));
   assert.ok(validateIntakeStep(3, { ...completeIntake, estimated_pricing: "" }, defaultCommercial()).some((issue) => issue.field === "estimated_pricing"));
   assert.equal(validateIntakeStep(3, completeIntake, defaultCommercial()).length, 0);
-  assert.equal(validateIntakeStep(4, completeIntake, defaultCommercial(), []).length, 0);
-  assert.equal(validateIntakeStep(4, completeIntake, defaultCommercial(), [{ id: "file-1", state: "failed" }]).length, 0);
-  assert.ok(validateIntakeStep(4, completeIntake, defaultCommercial(), [{ id: "file-1", state: "reserved" }]).some((issue) => issue.field === "files"));
-  assert.equal(firstInvalidIntakeStep(completeIntake, defaultCommercial(), []), null);
+  assert.equal(validateIntakeStep(4, completeIntake, defaultCommercial()).length, 0);
+  // Supporting documents are optional: no document state may reach step validation.
+  assert.doesNotMatch(readFileSync("src/lib/intake/steps.ts", "utf8"), /"reserved"|"removing"|"failed"|files\b/);
+  assert.equal(firstInvalidIntakeStep(completeIntake, defaultCommercial()), null);
 });
 
 test("navigation cannot skip incomplete steps and can return to earlier steps", () => {
@@ -55,7 +55,6 @@ test("navigation cannot skip incomplete steps and can return to earlier steps", 
     commercial: defaultCommercial(),
     savedIntake: emptyIntake(),
     savedCommercial: defaultCommercial(),
-    files: [],
     supportingStepAcknowledged: false,
   });
   assert.deepEqual(incomplete, [false, false, false, false]);
@@ -68,7 +67,6 @@ test("navigation cannot skip incomplete steps and can return to earlier steps", 
     commercial: defaultCommercial(),
     savedIntake: completeIntake,
     savedCommercial: defaultCommercial(),
-    files: [],
     supportingStepAcknowledged: false,
   });
   assert.deepEqual(awaitingDocuments, [true, true, true, false]);
@@ -80,7 +78,6 @@ test("navigation cannot skip incomplete steps and can return to earlier steps", 
     commercial: defaultCommercial(),
     savedIntake: completeIntake,
     savedCommercial: defaultCommercial(),
-    files: [],
     supportingStepAcknowledged: true,
   });
   assert.deepEqual(complete, [true, true, true, true]);
@@ -96,7 +93,6 @@ test("completion ticks require saved validated values and drop when earlier info
     commercial: defaultCommercial(),
     savedIntake: completeIntake,
     savedCommercial: defaultCommercial(),
-    files: [],
     supportingStepAcknowledged: true,
   }), false);
 
@@ -106,7 +102,6 @@ test("completion ticks require saved validated values and drop when earlier info
     commercial: defaultCommercial(),
     savedIntake: brokenEarlier,
     savedCommercial: defaultCommercial(),
-    files: [],
     supportingStepAcknowledged: true,
   });
   assert.deepEqual(completed, [false, false, false, false]);

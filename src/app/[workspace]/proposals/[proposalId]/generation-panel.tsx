@@ -3,8 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ProposalDocument } from "@/lib/db/database.types";
 import { generationFailureMessage, generationProgressMessage, isGenerationBusy } from "@/lib/proposals/generation-progress";
 import { editorSourcesPanel, type EvidenceSource, type SourceFile } from "@/lib/files/sources";
-import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
-import { formatCanonicalTerms, formatCanonicalTimeline } from "@/lib/proposals/canonical-sections";
+import { formatCanonicalTimeline } from "@/lib/proposals/canonical-sections";
+import { FormattedText, SectionContent } from "./section-content";
+import { PromptComposer } from "./prompt-composer";
 import { attentionItems, type AttentionAction } from "@/lib/proposals/attention";
 import type { CommercialExtraction } from "@/lib/proposals/commercial-extract";
 
@@ -20,7 +21,7 @@ const canonicalKeys = new Set(["timeline", "investment", "terms"]);
 const narrativeKeys = new Set(["executive_summary", "objectives", "solution", "scope", "deliverables", "assumptions", "next_steps"]);
 const commercialKeys = new Set(["investment", "terms"]);
 
-export function GenerationPanel(props: { orgId: string; proposalId: string; versionId: string; initialDocument: ProposalDocument; revision: number; lease: Lease; leaseActive: boolean; disabled: boolean; files?: SourceFile[]; gaps?: { field?: string; message: string }[]; intake?: Record<string, unknown>; commercial?: Record<string, unknown>; onRevision(revision: number): void; onUnsavedChange(value: boolean): void; onDocumentChange?(document: ProposalDocument): void; onOpenIntake?: (step?: number) => void }) {
+export function GenerationPanel(props: { orgId: string; proposalId: string; versionId: string; initialDocument: ProposalDocument; revision: number; lease: Lease; leaseActive: boolean; disabled: boolean; files?: SourceFile[]; gaps?: { field?: string; kind?: string; message: string }[]; intake?: Record<string, unknown>; commercial?: Record<string, unknown>; onRevision(revision: number): void; onUnsavedChange(value: boolean): void; onDocumentChange?(document: ProposalDocument): void; onOpenIntake?: (step?: number) => void }) {
   const endpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}`;
   const document = props.initialDocument;
   const [operations, setOperations] = useState<Operation[]>([]);
@@ -78,6 +79,15 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
   }, [endpoint, loadConversation, props.onDocumentChange]);
 
   useEffect(() => { const initial = window.setTimeout(() => void load(), 0); const timer = window.setInterval(() => { if (operationsRef.current.some((item) => isGenerationBusy(item.status))) void load(); }, 1500); return () => { window.clearTimeout(initial); window.clearInterval(timer); }; }, [load]);
+
+  // Saved pricing refreshes Investment and Terms outside this panel, so reload their versions when the document changes.
+  const shownDocument = useRef(document);
+  useEffect(() => {
+    if (shownDocument.current === document) return;
+    shownDocument.current = document;
+    const timer = window.setTimeout(() => void loadConversation(), 0);
+    return () => window.clearTimeout(timer);
+  }, [document, loadConversation]);
 
   async function refreshDocument() {
     const latest = await fetch(endpoint, { cache: "no-store" }).then((res) => res.ok ? res.json() : null).catch(() => null);
@@ -145,17 +155,15 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
   const viewingNo = viewing[sectionKey] ?? selectedVersionNo ?? sectionVersions.at(-1)?.versionNo ?? 1;
   const viewingVersion = sectionVersions.find((item) => item.versionNo === viewingNo);
   const pendingFull = candidates.find((candidate) => candidate.kind === "generate_full" && (candidate.state === "pending" || candidate.state === "stale"));
-  const canonicalBody = sectionKey === "timeline" ? formatCanonicalTimeline(String(props.intake?.proposed_timeline ?? "")) : sectionKey === "investment" ? formatCanonicalCommercial(props.commercial ?? {}, String(props.intake?.estimated_pricing ?? "")) : sectionKey === "terms" ? formatCanonicalTerms(props.commercial) : "";
   const viewingOtherVersion = Boolean(viewingVersion && selectedVersionNo != null && selectedVersionNo !== viewingVersion.versionNo);
-  const selectedBody = viewingOtherVersion
-    ? viewingVersion!.body
-    : selectedCommercial
-      ? canonicalBody
-      : viewingVersion?.body ?? currentSections.get(sectionKey) ?? pendingFull?.document.sections.find((section) => section.key === sectionKey)?.body ?? (selectedCanonical ? canonicalBody : "");
+  const savedBody = currentSections.get(sectionKey) ?? "";
+  const selectedBody = viewingOtherVersion || !selectedCommercial
+    ? viewingVersion?.body ?? (savedBody || pendingFull?.document.sections.find((section) => section.key === sectionKey)?.body) ?? (selectedCanonical ? formatCanonicalTimeline(String(props.intake?.proposed_timeline ?? "")) : "")
+    : savedBody;
   const selectedCount = navOrder.filter((key) => selections.some((item) => item.sectionKey === key)).length;
   const sourceDocuments = editorSourcesPanel(props.files ?? [], candidates);
   const hasSections = navOrder.some((key) => Boolean(currentSections.get(key)?.trim() || versions.some((item) => item.sectionKey === key) || pendingFull?.document.sections.some((section) => section.key === key)));
-  const attention = attentionItems({ gaps: pendingFull?.gaps ?? props.gaps, warnings: pendingFull?.warnings, commercial: props.commercial, intake: props.intake, extractionConflicts, extractionReady: extractionConflicts.length === 0 });
+  const attention = attentionItems({ gaps: pendingFull?.gaps ?? props.gaps, warnings: pendingFull?.warnings, commercial: props.commercial, intake: props.intake, sections: navOrder.map((key) => ({ key, body: currentSections.get(key) ?? pendingFull?.document.sections.find((section) => section.key === key)?.body ?? "" })), extractionConflicts, extractionReady: extractionConflicts.length === 0 });
   const sectionMessages = messages.filter((item) => item.sectionKey === sectionKey);
 
   function openAttention(action: AttentionAction) {
@@ -180,23 +188,27 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
       </section>
       <section className="demo-panel editor-main">
         <div className="demo-between">
-          <div><span className="labeltop">{selectedCanonical ? "Intake timeline" : viewingVersion ? `Version ${viewingNo}${selectedVersionNo === viewingNo ? " · currently selected" : ""}` : "Proposal section"}</span><h2 style={{ fontSize: 20, margin: 0 }}>{sectionLabels[sectionKey]}</h2></div>
+          <h2 className="editor-title">{sectionLabels[sectionKey]}</h2>
           <div className="editor-toolbar">
             {!hasSections ? <button type="button" className="primary-button" disabled={blocked || busy || unresolvedUnknown} onClick={() => void generate("generate_full")}>Generate proposal</button> : null}
           </div>
         </div>
         {!hasSections && !selectedCanonical && !selectedCommercial ? <div className="demo-empty" style={{ marginTop: 18 }}><p>Generate a proposal from your completed intake. Each section will appear as Version 1 for review.</p></div> : <>
-          {sectionVersions.length ? <div className="version-switcher">{sectionVersions.map((item) => <button key={item.versionNo} type="button" className={viewingNo === item.versionNo ? "is-active" : ""} onClick={() => setViewing((current) => ({ ...current, [sectionKey]: item.versionNo }))}>Version {item.versionNo}{selectedVersionNo === item.versionNo ? " · selected" : ""}</button>)}</div> : null}
-          {selectedBody || selectedCanonical || selectedCommercial ? <div className="demo-field"><label htmlFor="editor-body">{sectionLabels[sectionKey]}</label><textarea id="editor-body" rows={10} readOnly value={selectedBody} />{selectedCanonical || selectedCommercial ? <p className="tiny muted" style={{ marginTop: 8 }}>Edit these details in intake. <button type="button" className="demo-link" onClick={() => props.onOpenIntake?.(3)}>Open intake →</button></p> : null}</div> : null}
+          {sectionVersions.length ? <div className="version-switcher" role="group" aria-label="Section versions">{sectionVersions.map((item) => <button key={item.versionNo} type="button" aria-pressed={viewingNo === item.versionNo} className={viewingNo === item.versionNo ? "is-active" : ""} onClick={() => setViewing((current) => ({ ...current, [sectionKey]: item.versionNo }))}>Version {item.versionNo}{selectedVersionNo === item.versionNo ? <span aria-label="in use"> ✓</span> : null}</button>)}</div> : null}
+          <div className="section-document">{viewingOtherVersion && selectedCommercial ? <FormattedText body={selectedBody} /> : <SectionContent sectionKey={sectionKey} body={selectedBody} commercial={props.commercial} />}</div>
+          {selectedCanonical || selectedCommercial ? <p className="tiny muted">These details come from the intake. <button type="button" className="demo-link" onClick={() => props.onOpenIntake?.(3)}>Edit in intake</button></p> : null}
           {viewingVersion && selectedVersionNo !== viewingVersion.versionNo ? <div className="demo-actions"><button type="button" className="primary-button" disabled={blocked} onClick={() => void applyVersion(sectionKey, viewingVersion.versionNo)}>Use this version</button></div> : null}
-          {sectionMessages.length ? <div className="section-thread">{sectionMessages.map((item) => <article key={item.id} className={`thread-${item.role}`}><strong>{item.role === "user" ? "You" : "AI"}</strong><p>{item.body}</p>{item.role === "assistant" && item.sectionVersionNo ? <button type="button" className="quiet-button" disabled={blocked || selectedVersionNo === item.sectionVersionNo} onClick={() => void applyVersion(sectionKey, item.sectionVersionNo!)}>{selectedVersionNo === item.sectionVersionNo ? "Currently selected" : "Use this version"}</button> : null}</article>)}</div> : null}
-          {!selectedCanonical && narrativeKeys.has(sectionKey) ? <form className="section-ask" onSubmit={(event) => { event.preventDefault(); void generate("regenerate_section", instruction); }}><label htmlFor="section-ask">Ask AI to make a change...</label><textarea id="section-ask" rows={2} maxLength={2000} placeholder="Ask AI to make a change..." value={instruction} disabled={blocked || busy || unresolvedUnknown} onChange={(event) => setInstruction(event.target.value)} /><button type="submit" className="primary-button" disabled={blocked || busy || unresolvedUnknown || !instruction.trim()}>Send</button></form> : null}
+          {sectionMessages.length ? <div className="chat-thread" aria-live="polite">{sectionMessages.map((item) => item.role === "user"
+            ? <div key={item.id} className="chat-user"><span className="sr-only">You: </span>{item.body}</div>
+            : <div key={item.id} className="chat-ai"><span className="chat-avatar" aria-hidden="true">✦</span><div><span className="sr-only">AI: </span>{item.sectionVersionNo === viewingNo ? <p className="chat-note">Here is the revised section, shown above.</p> : <FormattedText body={item.body} />}{item.sectionVersionNo ? <div className="chat-actions">{selectedVersionNo === item.sectionVersionNo ? <span className="tiny muted">✓ In use</span> : <button type="button" className="demo-link" disabled={blocked} onClick={() => void applyVersion(sectionKey, item.sectionVersionNo!)}>Use this version</button>}</div> : null}</div></div>)}
+            {operations.some((operation) => isGenerationBusy(operation.status) && operation.kind === "regenerate_section" && operation.section_key === sectionKey) ? <div className="chat-ai"><span className="chat-avatar" aria-hidden="true">✦</span><p className="chat-note">Writing a revision…</p></div> : null}</div> : null}
+          {narrativeKeys.has(sectionKey) ? <PromptComposer value={instruction} disabled={blocked || unresolvedUnknown} busy={busy} onChange={setInstruction} onSend={() => void generate("regenerate_section", instruction)} /> : null}
         </>}
       </section>
       <aside className="demo-panel sources editor-context">
         <h3>Sources</h3>
         {sourceDocuments.length ? sourceDocuments.map((file) => <div className="source-row" key={file.id}><strong>{file.name}</strong><div className="tiny muted">{pendingFull || hasSections ? "Generation source" : "Included supporting document"}</div></div>) : <div className="demo-empty tiny" style={{ padding: 13 }}>No supporting documents included.</div>}
-        {attention.length ? <div className="attention-list"><h3>Needs your attention</h3>{attention.map((item) => <div className="attention-item" key={item.id}><strong>{item.title}</strong><p>{item.detail}</p><button type="button" className="demo-link" onClick={() => openAttention(item.action)}>{item.actionLabel}</button></div>)}</div> : null}
+        {attention.length ? <div className="attention-list"><h3>Needs your attention</h3>{attention.map((item) => <div className="attention-item" key={item.id}><strong>{item.title}</strong><p>{item.detail}</p><button type="button" className="attention-action" onClick={() => openAttention(item.action)}>{item.actionLabel}</button></div>)}</div> : null}
         <h3 style={{ marginTop: 20 }}>Generation activity</h3>
         {operations.length ? operations.slice(0, 4).map((operation) => <div className="source-row" key={operation.id}><strong>{operation.kind === "generate_full" ? "Full proposal" : `Section: ${sectionLabels[operation.section_key ?? ""] ?? operation.section_key}`}</strong><div className="tiny muted">{operation.provider_mode === "mock" ? "Mock preview" : operation.provider_mode}</div><span className={`demo-badge ${operation.status === "succeeded" || operation.status === "accepted" ? "green" : operation.status === "failed" || operation.status === "unknown" ? "red" : ""}`}>{operation.status}</span></div>) : <div className="demo-empty tiny" style={{ padding: 13 }}>No generation activity yet.</div>}
       </aside>

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { GenerationContextSchema, GapSchema, NARRATIVE_KEYS, ProposalDocumentSchema, ProviderOutputSchema, SECTION_KEYS, type GenerationContext, type GenerationGap, type NarrativeSectionKey, type ProposalDocument, type SectionKey } from "./schema";
 import { analyzePricingNotes } from "@/lib/proposals/commercial-presentation";
-import { formatCanonicalInvestment, formatCanonicalTerms, formatCanonicalTimeline } from "@/lib/proposals/canonical-sections";
+import { canonicalSectionBodies } from "@/lib/proposals/canonical-sections";
+import { extractCommercialFacts, parseAmounts } from "@/lib/proposals/commercial-extract";
 
 export type OperationKind = "generate_full" | "regenerate_section";
 
@@ -73,10 +74,10 @@ export function buildMissingInformationGaps(context: GenerationContext): Generat
 }
 
 function canonicalSection(key: "timeline" | "investment" | "terms", context: GenerationContext) {
-  const intake = context.intake as Record<string, unknown>;
-  if (key === "timeline") return { key, body: formatCanonicalTimeline(String(intake.proposed_timeline ?? "")), sourceRefs: ["intake:proposed_timeline"] };
-  if (key === "investment") return { key, body: formatCanonicalInvestment(context.commercial, String(intake.estimated_pricing ?? "")), sourceRefs: [...Object.keys(context.commercial).map((field) => `commercial:${field}`), "intake:estimated_pricing"] };
-  return { key, body: formatCanonicalTerms(context.commercial), sourceRefs: ["commercial:kind"] };
+  const body = canonicalSectionBodies({ intake: context.intake, commercial: context.commercial, evidence: context.evidence })[key];
+  if (key === "timeline") return { key, body, sourceRefs: ["intake:proposed_timeline"] };
+  if (key === "investment") return { key, body, sourceRefs: [...Object.keys(context.commercial).map((field) => `commercial:${field}`), "intake:estimated_pricing"] };
+  return { key, body, sourceRefs: ["commercial:kind"] };
 }
 
 function unsupportedNumericClaims(sections: { key: string; body: string }[], context: GenerationContext): GenerationGap[] {
@@ -88,6 +89,19 @@ function unsupportedNumericClaims(sections: { key: string; body: string }[], con
     if (unsupported.length) gaps.push({ field: `section:${section.key}`, kind: "unsupported", severity: "needs_confirmation", message: `Review unsupported numeric claim(s): ${unsupported.slice(0, 5).join(", ")}.`, sourceRefs: [] });
   }
   return gaps;
+}
+
+/** A wording change may repeat supplied amounts, but it may not introduce one or present the client's budget as new text. */
+function introducedAmounts(sections: { key: string; body: string }[], context: GenerationContext): string[] {
+  const keyOf = (item: { currency: string | null; minor: bigint }) => `${item.currency} ${item.minor}`;
+  const read = (text: string) => parseAmounts(text).map(keyOf);
+  const supplied = [...Object.values(context.intake).map(String), ...context.evidence.map((item) => item.text)];
+  const allowed = new Set(supplied.flatMap(read));
+  const { budget_minor: budget } = extractCommercialFacts({ estimatedPricing: String(context.intake.estimated_pricing ?? ""), evidence: context.evidence });
+  if (budget) for (const item of [...allowed]) if (item.endsWith(` ${budget}`)) allowed.delete(item);
+  const canonical = canonicalSectionBodies({ intake: context.intake, commercial: context.commercial, evidence: context.evidence });
+  for (const item of [canonical.investment, canonical.terms, ...context.document.sections.map((section) => section.body)].flatMap(read)) allowed.add(item);
+  return sections.flatMap((section) => read(section.body)).filter((item) => !allowed.has(item));
 }
 
 export function validateAndBuildCandidate(raw: unknown, contextValue: unknown, mode: { kind: OperationKind; sectionKey?: NarrativeSectionKey }) {
@@ -108,6 +122,8 @@ export function validateAndBuildCandidate(raw: unknown, contextValue: unknown, m
   for (const gap of parsed.data.gaps) {
     if (gap.sourceRefs.some((source) => !sources.has(source))) throw new CandidateValidationError("The provider cited a gap source outside the authorized proposal context.", "provider_unauthorized_source");
   }
+
+  if (mode.kind === "regenerate_section" && introducedAmounts(sections, context).length) throw new CandidateValidationError("The suggested wording changed a confirmed amount. The saved draft was not changed.", "provider_financial_change");
 
   const deterministic = mode.kind === "generate_full" ? [canonicalSection("timeline", context), canonicalSection("investment", context), canonicalSection("terms", context)] : [];
   const allSections = [...sections, ...deterministic].sort((a, b) => SECTION_KEYS.indexOf(a.key as SectionKey) - SECTION_KEYS.indexOf(b.key as SectionKey));

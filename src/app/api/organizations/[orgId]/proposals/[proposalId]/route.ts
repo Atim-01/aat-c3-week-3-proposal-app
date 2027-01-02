@@ -28,7 +28,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ or
   if (!checked.ok) return privateJson({ error: checked.error, issues: checked.issues }, 400);
   let commercial; try { commercial = canonicalCommercial(checked.commercial); } catch (error) { return privateJson({ error: error instanceof Error ? error.message : "Invalid commercial values." }, 400); }
   if (commercial.kind === "tbd") {
-    const { data: files } = await context.supabase.from("supporting_files").select("original_name,extracted_text,include_in_generation,state").eq("org_id", orgId).eq("proposal_id", proposalId).eq("version_id", parsed.data.versionId);
+    const { data: files } = await context.supabase.from("supporting_files").select("original_name,extracted_text,include_in_generation,state").eq("org_id", orgId).eq("proposal_id", proposalId).eq("version_id", parsed.data.versionId).order("created_at");
     const applied = autoAppliedCommercial(commercial, extractFromDraft({ intake: checked.intake, commercial, files }));
     if (applied) commercial = applied;
   }

@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import { z } from "zod";
-import { formatCanonicalCommercial } from "@/lib/proposals/commercial-presentation";
-import { previewTermsBody } from "@/lib/proposals/canonical-sections";
+import { sectionView } from "@/lib/proposals/canonical-sections";
+import type { BodyBlock } from "@/lib/proposals/body-blocks";
 
 const sectionKeys = ["executive_summary", "objectives", "solution", "scope", "deliverables", "timeline", "investment", "assumptions", "terms", "next_steps"] as const;
 const textValue = z.string().max(20_000);
@@ -39,6 +39,94 @@ function plainText(value: string) {
 
 function font(name: string) {
   return join(process.cwd(), "src", "lib", "pdf", "fonts", name);
+}
+
+const LEFT = 55;
+const WIDTH = 485;
+type Column = { width: number; align: "left" | "right" };
+type Row = { cells: string[]; style?: "head" | "total" };
+
+function ensureSpace(doc: PDFKit.PDFDocument, height: number) {
+  if (doc.y + height > doc.page.height - doc.page.margins.bottom) doc.addPage();
+}
+
+function drawTable(doc: PDFKit.PDFDocument, columns: Column[], rows: Row[], brand: string) {
+  for (const row of rows) {
+    const strong = row.style !== undefined;
+    doc.font(strong ? "LiberationBold" : "Liberation").fontSize(row.style === "total" ? 12 : 10);
+    const cells = row.cells.map(plainText);
+    const height = Math.max(...cells.map((cell, index) => doc.heightOfString(cell || " ", { width: columns[index]!.width - 12 }))) + 11;
+    ensureSpace(doc, row.style === "head" ? height * 2 : height);
+    const top = doc.y;
+    if (strong) doc.rect(LEFT, top, WIDTH, height).fill("#f3f5f8");
+    doc.fillColor(strong ? brand : "#1b2630");
+    let x = LEFT;
+    cells.forEach((cell, index) => {
+      const column = columns[index]!;
+      if (cell) doc.text(cell, x + 6, top + 5.5, { width: column.width - 12, align: column.align });
+      x += column.width;
+    });
+    doc.moveTo(LEFT, top + height).lineTo(LEFT + WIDTH, top + height).lineWidth(0.5).strokeColor("#d8e0e5").stroke();
+    doc.x = LEFT;
+    doc.y = top + height;
+  }
+  doc.moveDown(0.6);
+}
+
+function subheading(doc: PDFKit.PDFDocument, text: string) {
+  ensureSpace(doc, 34);
+  doc.fillColor("#1b2630").font("LiberationBold").fontSize(10.5).text(plainText(text), LEFT, doc.y, { width: WIDTH });
+  doc.moveDown(0.25);
+}
+
+function drawBlocks(doc: PDFKit.PDFDocument, blocks: BodyBlock[]) {
+  for (const block of blocks) {
+    if (block.type === "heading") { subheading(doc, block.text); continue; }
+    doc.fillColor("#1b2630").font("Liberation").fontSize(10);
+    if (block.type === "paragraph") doc.text(plainText(block.text), LEFT, doc.y, { width: WIDTH, lineGap: 3 });
+    else block.items.forEach((item, index) => {
+      ensureSpace(doc, 16);
+      const top = doc.y;
+      doc.text(block.ordered ? `${block.start + index}.` : "•", LEFT + 4, top, { lineBreak: false });
+      doc.text(plainText(item), LEFT + 22, top, { width: WIDTH - 22, lineGap: 3 });
+    });
+    doc.x = LEFT;
+    doc.moveDown(0.45);
+  }
+}
+
+function drawSection(doc: PDFKit.PDFDocument, key: string, body: string, commercial: unknown, brand: string) {
+  const content = sectionView(key, body, commercial);
+  if (content.type === "text") { drawBlocks(doc, content.blocks); return; }
+  if (content.type === "investment") {
+    const { rows, adjustments, total, notes } = content.view;
+    const quantities = rows.some((row) => row.quantity > 1);
+    const columns: Column[] = quantities
+      ? [{ width: 215, align: "left" }, { width: 40, align: "right" }, { width: 110, align: "right" }, { width: 120, align: "right" }]
+      : rows.length ? [{ width: 345, align: "left" }, { width: 140, align: "right" }] : [{ width: 205, align: "left" }, { width: 280, align: "right" }];
+    const line = (label: string, amount: string) => quantities ? [label, "", "", amount] : [label, amount];
+    if (total) drawTable(doc, columns, [
+      ...(rows.length ? [{ cells: quantities ? ["Item", "Qty", "Unit price", "Amount"] : ["Item", "Amount"], style: "head" as const }] : []),
+      ...rows.map((row) => ({ cells: quantities ? [row.label, String(row.quantity), row.unit, row.amount] : [row.label, row.amount] })),
+      ...adjustments.map((row) => ({ cells: line(row.label, row.amount) })),
+      { cells: line(total.label, total.amount), style: "total" as const },
+    ], brand);
+    drawBlocks(doc, notes.map((text) => ({ type: "paragraph", text })));
+    return;
+  }
+  const { milestones, conditions, missing } = content.view;
+  if (milestones.length) {
+    subheading(doc, "Payment schedule");
+    drawTable(doc, [{ width: 285, align: "left" }, { width: 60, align: "right" }, { width: 140, align: "right" }], [
+      { cells: ["Milestone", "Share", milestones.some((item) => item.amount) ? "Amount" : ""], style: "head" },
+      ...milestones.map((item) => ({ cells: [item.label, `${item.percent}%`, item.amount] })),
+    ], brand);
+  }
+  if (conditions.length) {
+    subheading(doc, "Commercial conditions");
+    drawBlocks(doc, [{ type: "list", ordered: false, start: 1, items: conditions }]);
+  }
+  drawBlocks(doc, missing.map((text) => ({ type: "paragraph", text })));
 }
 
 export async function renderApprovedProposalPdf(input: unknown, approvedContentHash: string, approval: ApprovalMetadata): Promise<Buffer> {
@@ -92,18 +180,14 @@ export async function renderApprovedProposalPdf(input: unknown, approvedContentH
 
   for (const key of sectionKeys) {
     const section = sections.get(key)!;
-    if (key === "investment") {
-      doc.fillColor(brand).font("LiberationBold").fontSize(16).text(labels[key]);
-      const commercialKind = String(snapshot.commercial.kind ?? "");
-      const frozenInvestment = plainText(section.body);
-      const investmentText = commercialKind === "fixed" || commercialKind === "range" || !frozenInvestment.startsWith("Currency:") ? formatCanonicalCommercial(snapshot.commercial) : frozenInvestment;
-      doc.moveDown(0.25).fillColor("#1b2630").font("Liberation").fontSize(10).text(investmentText, { lineGap: 3 });
-    } else {
-      const body = plainText(key === "terms" ? previewTermsBody(snapshot.commercial, section.body) : section.body);
-      if (!body) throw new Error(`Frozen section ${key} is empty.`);
-      doc.fillColor(brand).font("LiberationBold").fontSize(16).text(labels[key]);
-      doc.moveDown(0.25).fillColor("#1b2630").font("Liberation").fontSize(10).text(body, { lineGap: 3, paragraphGap: 3 });
-    }
+    if (key !== "investment" && !plainText(section.body)) throw new Error(`Frozen section ${key} is empty.`);
+    // Keep a pricing or payment table on one page with its heading whenever it fits.
+    const content = sectionView(key, section.body, snapshot.commercial);
+    const tableRows = content.type === "investment" ? content.view.rows.length + content.view.adjustments.length + 2 : content.type === "terms" ? content.view.milestones.length + 2 : 0;
+    ensureSpace(doc, Math.min(60 + tableRows * 26, 600));
+    doc.fillColor(brand).font("LiberationBold").fontSize(16).text(labels[key], LEFT, doc.y, { width: WIDTH });
+    doc.moveDown(0.25);
+    drawSection(doc, key, section.body, snapshot.commercial, brand);
     doc.moveDown(0.75);
   }
 

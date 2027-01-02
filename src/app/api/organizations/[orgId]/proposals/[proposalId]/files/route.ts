@@ -71,7 +71,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
     const extracted = await extractSupportingText(bytes, mimeType);
     const { error } = await context.supabase.rpc("finalize_supporting_file", { p_org_id: orgId, p_file_id: row.file_id, p_state: "ready", p_extracted_text: extracted, p_error: null });
     if (error) throw new ExtractionError("The file was stored, but extraction could not be saved. Retry extraction.");
-    return privateJson({ fileId: row.file_id, name: originalName, state: "ready", include_in_generation: true }, 201);
+    return privateJson({ fileId: row.file_id, name: originalName, state: "ready" }, 201);
   } catch (error) {
     const reason = error instanceof ExtractionError ? error.message : "This file could not be read. Upload a valid PDF, DOCX, TXT or Markdown document.";
     await context.supabase.rpc("finalize_supporting_file", { p_org_id: orgId, p_file_id: row.file_id, p_state: "failed", p_extracted_text: null, p_error: reason.slice(0, 300) });

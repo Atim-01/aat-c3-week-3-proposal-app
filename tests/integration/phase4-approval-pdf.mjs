@@ -409,7 +409,7 @@ const normalizedPdfText = extractedHttpPdfText.replace(/\s+/g, " ");
 for (const section of detail.version.snapshot.sections) {
   if (section.key !== "investment") assert.ok(normalizedPdfText.includes(section.body.replace(/\s+/g, " ")), `downloaded PDF includes frozen ${section.key} text`);
 }
-assert.match(normalizedPdfText, /Pricing type: To be determined/);
+assert.match(normalizedPdfText, /Investment: To be determined/);
 assert.doesNotMatch(normalizedPdfText, /Synthetic internal warning|Internal review gap/);
 const downloadAuditBeforeDenials = await admin.from("audit_events").select("id", { count: "exact", head: true }).eq("proposal_id", proposal.proposalId).eq("action", "proposal.pdf_download_served");
 assert.ifError(downloadAuditBeforeDenials.error);

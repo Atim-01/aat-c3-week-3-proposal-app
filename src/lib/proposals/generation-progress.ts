@@ -59,6 +59,7 @@ export function generationFailureMessage(operation: GenerationOperationView | un
   if (code === "provider_malformed_json" || code === "provider_schema_invalid" || code === "provider_section_mismatch" || code === "provider_duplicate_sections" || code === "provider_unauthorized_source" || code === "provider_empty_response") {
     return `The generated proposal did not match the required structure. ${UNCHANGED}`;
   }
+  if (code === "provider_financial_change") return "The suggested wording changed a confirmed amount, so it was not used. Your section is unchanged. Edit prices in the intake.";
   if (code === "generation_step_failed" || code === "candidate_receipt_unconfirmed" || code === "provider_call_guard_denied") {
     return `Generation stopped before a proposal candidate could be saved. ${UNCHANGED}`;
   }

@@ -29,7 +29,7 @@ test("full mock generation returns the ten stable proposal sections and canonica
   const candidate = validateAndBuildCandidate(result.raw, context, { kind: "generate_full" });
   assert.deepEqual(candidate.document.sections.map((item) => item.key), ["executive_summary", "objectives", "solution", "scope", "deliverables", "timeline", "investment", "assumptions", "terms", "next_steps"]);
   const investment = candidate.document.sections.find((item) => item.key === "investment")?.body ?? "";
-  assert.match(investment, /Verified proposal fee: USD 4,250\.00/);
+  assert.match(investment, /Total investment: USD 4,250\.00/);
   assert.doesNotMatch(investment, /425000|\{"kind"/);
   assert.equal(result.synthetic, true);
   assert.equal(result.estimatedCostMicros, BigInt(0));
@@ -96,7 +96,7 @@ test("request fingerprints are stable for exact retries and vary for a changed s
 
 test("commercial presentation uses exact minor units for fixed, range and TBD prices", () => {
   assert.match(formatCanonicalCommercial(context.commercial), /USD 4,250\.00/);
-  assert.match(formatCanonicalCommercial(context.commercial), /Tax treatment: not configured/);
+  assert.match(formatCanonicalCommercial(context.commercial), /Tax treatment: to be confirmed/);
   assert.doesNotMatch(formatCanonicalCommercial(context.commercial), /425000/);
   assert.match(formatCanonicalCommercial({ kind: "range", currency: "GBP", minimum_minor: "250000", maximum_minor: "375050" }), /GBP 2,500\.00 to GBP 3,750\.50/);
   assert.match(formatCanonicalCommercial({ kind: "tbd", currency: "NGN", items: [] }), /To be determined/);
@@ -129,4 +129,14 @@ test("unchanged draft and section edits do not create extra work; stale and reso
   assert.equal(candidatePresentation("accepted", 15, 15).actionable, false);
   assert.equal(candidatePresentation("accepted", 15, 15).canDiscard, false);
   assert.equal(candidatePresentation("discarded", 15, 15).actionable, false);
+});
+
+test("a section rewrite may repeat confirmed amounts but cannot introduce one or quote the budget as price", () => {
+  const priced = structuredClone(context);
+  priced.evidence = [...priced.evidence, { source_id: "evidence:budget", name: "brief.txt", text: "Keep the total within USD 5,000." }];
+  const rewrite = (body: string) => validateAndBuildCandidate({ schemaVersion: "proposal-v1", sections: [{ key: "solution", body, sourceRefs: [] }], gaps: [], warnings: [] }, priced, { kind: "regenerate_section", sectionKey: "solution" });
+  assert.equal(rewrite("The assessment costs USD 4,250.").document.sections.length, 1);
+  for (const body of ["The assessment costs USD 4,000.", "The assessment costs USD 5,000."]) {
+    assert.throws(() => rewrite(body), (error: unknown) => error instanceof Error && "code" in error && error.code === "provider_financial_change");
+  }
 });

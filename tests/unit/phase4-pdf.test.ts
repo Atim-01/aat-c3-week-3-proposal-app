@@ -64,9 +64,9 @@ test("approved PDF is deterministic, extractable, canonical and excludes interna
   assert.match(parsed.text, /Synthetic Independent Reviewer/);
   assert.match(parsed.text, /Synthetic executive summary content/);
   assert.match(parsed.text, /Café — résumé • naïve/);
-  assert.match(parsed.text, /Verified proposal fee: USD 250\.00/);
-  assert.match(parsed.text, /Tax treatment: not configured; confirm if applicable/);
-  assert.match(parsed.text, /Total before any unconfigured tax: USD 250\.00/);
+  assert.match(parsed.text, /Total investment\s+USD 250\.00/);
+  assert.match(parsed.text, /Tax treatment: to be confirmed/);
+  assert.match(parsed.text, /Synthetic review\s+2\s+USD 125\.00\s+USD 250\.00/);
   assert.doesNotMatch(parsed.text, /USD 900\.00/, "AI-written investment prose does not replace canonical commercial data");
   assert.doesNotMatch(parsed.text, /synthetic-private-source\.txt|Internal review gap|Synthetic internal warning/);
 });
@@ -74,13 +74,13 @@ test("approved PDF is deterministic, extractable, canonical and excludes interna
 test("range and TBD canonical pricing render without fabricated amounts", async () => {
   const range = await renderApprovedProposalPdf({ ...baseSnapshot, commercial: { kind: "range", currency: "NGN", minimum_minor: "1000000", maximum_minor: "2500000" } }, snapshotHash, approval);
   const rangeText = (await extract(range)).text;
-  assert.match(rangeText, /Verified proposal range: NGN 10,000\.00 to NGN 25,000\.00/);
-  assert.match(rangeText, /Tax treatment: not configured; confirm if applicable/);
+  assert.match(rangeText, /Estimated investment range\s+NGN 10,000\.00 to NGN 25,000\.00/);
+  assert.match(rangeText, /Tax treatment: to be confirmed/);
   const tbd = await renderApprovedProposalPdf({ ...baseSnapshot, commercial: { kind: "tbd", currency: "USD", items: [] } }, snapshotHash, approval);
   const tbdText = (await extract(tbd)).text;
-  assert.match(tbdText, /Pricing type: To be determined/);
-  assert.match(tbdText, /No amount has been verified/);
-  assert.doesNotMatch(tbdText, /Verified proposal fee:/);
+  assert.match(tbdText, /Investment: To be determined/);
+  assert.match(tbdText, /No amount has been confirmed/);
+  assert.doesNotMatch(tbdText, /Total investment|USD 900/);
 });
 
 test("email-enabled approved snapshot renders the same PDF without exposing recipient or email body", async () => {
@@ -133,7 +133,7 @@ test("two-page approved PDF keeps each footer on its source page with balanced g
   }
   assert.match(parsed.pages[0].text, /Executive summary/);
   assert.match(parsed.pages[1].text, /Next steps/);
-  assert.match(parsed.text, /Verified proposal fee: USD 250\.00/);
+  assert.match(parsed.text, /Total investment\s+USD 250\.00/);
   const pdfSource = pdf.toString("latin1");
   assert.ok(pdfSource.includes("/FontFile2"), "the PDF embeds its TrueType font program for rendering");
   assert.ok(pdfSource.includes("/ToUnicode"), "embedded fonts retain a Unicode map for text extraction");
