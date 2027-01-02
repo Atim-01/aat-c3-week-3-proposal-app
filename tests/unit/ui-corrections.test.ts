@@ -89,6 +89,17 @@ test("timeline, pricing and terms statuses do not label missing values as verifi
   assert.equal(optionalMissingIntakeFields({ estimated_pricing: "" }).includes("estimated_pricing"), true);
 });
 
+test("draft workspace archives from a basket control instead of a More actions menu", () => {
+  const editor = readFileSync(new URL("../../src/app/[workspace]/proposals/[proposalId]/editor.tsx", import.meta.url), "utf8");
+  assert.equal(editor.includes("More actions"), false);
+  assert.equal(editor.includes("actions-dropdown"), false);
+  assert.match(editor, /aria-label="Archive proposal"/);
+  assert.match(editor, /<BasketIcon \/>/);
+  assert.match(editor, /Reassign owner/);
+  assert.match(editor, /Archive “\$\{props\.title\}”\?/);
+  assert.equal(editor.includes("Archive this draft?"), false);
+});
+
 test("invitation email cannot be redirected to a non-local Mailpit host", async () => {
   const previous = { enabled: process.env.EMAIL_ENABLED, provider: process.env.PHASE5_EMAIL_PROVIDER, from: process.env.EMAIL_FROM, url: process.env.MAILPIT_API_URL };
   Object.assign(process.env, { EMAIL_ENABLED: "true", PHASE5_EMAIL_PROVIDER: "mock", EMAIL_FROM: "Proposal Platform <proposal-platform@localhost>", MAILPIT_API_URL: "http://mailpit.example.test" });

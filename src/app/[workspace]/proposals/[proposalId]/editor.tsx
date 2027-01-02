@@ -8,6 +8,7 @@ import { SubmissionPanel } from "./submission-panel";
 import { DeliveryPreferencesPanel } from "./delivery-preferences-panel";
 import { IntakeWizard } from "./intake-wizard";
 import { AppDialog } from "@/components/app-dialog";
+import { BasketIcon } from "@/components/action-icons";
 import { DuplicateProposalButton } from "../duplicate-proposal-dialog";
 import { proposalReference, statusLabel, normalizeIntake, type IntakeRecord } from "@/lib/intake/fields";
 import { canOpenIntakeStep, completedIntakeSteps, firstInvalidIntakeStep, intakeStepIsValid, validateIntakeStep, type IntakeStepIssue } from "@/lib/intake/steps";
@@ -68,11 +69,10 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
   const [savedAt, setSavedAt] = useState(""); const [revision, setRevision] = useState(props.initialRevision); const [ownerId, setOwnerId] = useState(props.ownerId); const [reassignReason, setReassignReason] = useState("");
   const [files, setFiles] = useState(props.files); const [fileMessage, setFileMessage] = useState(""); const [needsTakeover, setNeedsTakeover] = useState(false); const needsTakeoverRef = useRef(false); const [uploadRejections, setUploadRejections] = useState<UploadRejection[]>([]); const router = useRouter();
   const [tab, setTab] = useState<WorkspaceTab>(["intake", "editor", "review", "delivery", "history"].includes(props.initialTab ?? "") ? props.initialTab as WorkspaceTab : "intake");
-  const [intakeStep, setIntakeStep] = useState(1); const [actionsOpen, setActionsOpen] = useState(false); const [reassignOpen, setReassignOpen] = useState(false);
+  const [intakeStep, setIntakeStep] = useState(1); const [reassignOpen, setReassignOpen] = useState(false); const [archiveOpen, setArchiveOpen] = useState(false); const [archiving, setArchiving] = useState(false);
   const [stepIssues, setStepIssues] = useState<IntakeStepIssue[]>([]); const [attemptedStep, setAttemptedStep] = useState(0); const [supportingStepAcknowledged, setSupportingStepAcknowledged] = useState(false);
   const [generationOperations, setGenerationOperations] = useState<GenerationOperationView[]>([]); const [generationCandidates, setGenerationCandidates] = useState<GenerationCandidateView[]>([]);
   const [generationStarting, setGenerationStarting] = useState(false); const [generationRequestError, setGenerationRequestError] = useState(""); const [generationModalDismissed, setGenerationModalDismissed] = useState(false); const generationLock = useRef(false); const recoveredGeneration = useRef(false); const generationRequestKey = useRef<string | null>(null); const editorAlive = useRef(true);
-  const actionsRef = useRef<HTMLDivElement>(null); const actionsTrigger = useRef<HTMLButtonElement>(null);
   const [sectionUnsaved, setSectionUnsaved] = useState(false); const sectionUnsavedRef = useRef(false);
   const [saveState, setSaveStateValue] = useState<SaveState>("clean"); const [hasUnsaved, setHasUnsaved] = useState(false); const [leaseAccess, setLeaseAccessValue] = useState<LeaseAccess>("none"); const networkOnline = useSyncExternalStore(subscribeNetwork, networkSnapshot, serverNetworkSnapshot); const [revalidating, setRevalidating] = useState(false); const [recoveryText, setRecoveryText] = useState("");
   const lastActivity = useRef(Date.now()); const editSequence = useRef(0); const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null); const savingRef = useRef(false); const dirtyRef = useRef(false); const leaseRef = useRef<Lease | null>(null); const saveStateRef = useRef<SaveState>("clean"); const leaseAccessRef = useRef<LeaseAccess>("none"); const generationOperationsRef = useRef<GenerationOperationView[]>([]);
@@ -350,7 +350,7 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
 
   function updateIntake(key: string, value: string) { markEdited(); setIntake((previous) => ({ ...previous, [key]: value })); if (attemptedStep === intakeStep) setStepIssues(validateIntakeStep(intakeStep, { ...intake, [key]: value }, commercial, files)); }
   async function reassign(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); if ((dirtyRef.current || sectionUnsavedRef.current || lease) && !confirm("Reassignment revokes the current edit lease. Copy any unsaved changes first if you need them. Continue?")) return; const response = await fetch(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ownerId, reason: reassignReason }) }); const data = await response.json(); if (!response.ok) setMessage(data.error ?? "Ownership change failed."); else loseLease("Owner changed and the prior lease was revoked."); }
-  async function archive() { if (!confirm(dirtyRef.current || sectionUnsavedRef.current ? "Archive this draft and discard its unsaved in-memory changes?" : "Archive this draft? The current edit lease will be revoked.")) return; const r = await fetch(endpoint, { method: "DELETE" }); const d = await r.json(); if (!r.ok) setMessage(d.error ?? "Archive failed."); else loseLease("Draft archived and editing stopped."); }
+  async function archive() { setArchiving(true); try { const r = await fetch(endpoint, { method: "DELETE" }); const d = await r.json().catch(() => ({})); if (!r.ok) setMessage(d.error ?? "Archive failed."); else { setArchiveOpen(false); loseLease("Draft archived and editing stopped."); } } catch { setMessage("Connection lost. Archive status could not be confirmed."); } finally { setArchiving(false); } }
   async function refreshFiles() { const r = await fetch(`${endpoint}/files`, { cache: "no-store" }); const d = await r.json().catch(() => ({})); if (r.ok) setFiles(d.files); }
   function leasePayload() { const current = leaseRef.current; if (!current) return null; return { versionId: props.versionId, instanceId: current.instanceId, token: current.token, fence: current.fence, ownerEpoch: current.ownerEpoch }; }
   async function uploadFiles(selected: File[]) {
@@ -582,14 +582,6 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
-  useEffect(() => {
-    if (!actionsOpen) return;
-    const onPointer = (event: PointerEvent) => { if (!actionsRef.current?.contains(event.target as Node)) setActionsOpen(false); };
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { setActionsOpen(false); actionsTrigger.current?.focus(); } };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("pointerdown", onPointer); document.removeEventListener("keydown", onKey); };
-  }, [actionsOpen]);
   return <div className="proposal-workspace">
     <header className="proposalhead">
       <div>
@@ -602,13 +594,8 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
         {lease && leaseAccess !== "active" && <button type="button" className="primary-button" disabled={!networkOnline || revalidating} onClick={() => void retrySave()}>{revalidating ? "Checking access…" : "Verify editing access"}</button>}
         {props.canDuplicate && <DuplicateProposalButton orgId={props.orgId} workspace={props.workspace} proposalId={props.proposalId} title={props.title} />}
         {props.status === "draft" && props.ownerId === props.currentUserId && tab !== "review" && <button type="button" className="primary-button" onClick={() => changeTab("review")}>Review & submit</button>}
-        {(props.canReassign || props.status === "draft") && <div className="actions-menu" ref={actionsRef}>
-          <button ref={actionsTrigger} type="button" className="quiet-button" aria-haspopup="menu" aria-expanded={actionsOpen} onClick={() => setActionsOpen((open) => !open)}>More actions</button>
-          {actionsOpen && <div className="actions-dropdown" role="menu">
-            {props.canReassign && <button type="button" role="menuitem" onClick={() => { setActionsOpen(false); setReassignOpen(true); }}>Reassign owner</button>}
-            {props.status === "draft" && <button type="button" role="menuitem" className="is-danger" onClick={() => { setActionsOpen(false); void archive(); }}>Archive proposal</button>}
-          </div>}
-        </div>}
+        {props.canReassign && <button type="button" className="quiet-button" onClick={() => setReassignOpen(true)}>Reassign owner</button>}
+        {props.status === "draft" && <button type="button" className="icon-action is-danger" aria-label="Archive proposal" title="Archive proposal" onClick={() => setArchiveOpen(true)}><BasketIcon /></button>}
       </div>
     </header>
     {needsTakeover ? <div className="demo-alert" role="status">This draft is open for editing in another tab. Close that tab to continue here. Unsaved work in the other tab is kept.</div> : null}
@@ -623,6 +610,13 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
     {tab === "review" && <div className="demo-split"><section className="demo-panel"><div className="demo-between"><h2>Draft preview</h2><span className={statusBadgeClass(props.status)}>{statusLabel(props.status)}</span></div><ProposalDocumentPreview title={props.title} company={props.clientName} contact={String(intake.client_name ?? "")} email={props.contactEmail || String(intake.client_email ?? "")} salesperson={String(intake.salesperson_name ?? props.ownerName)} versionNo={props.versionNo} sections={props.initialDocument.sections ?? []} commercial={commercial} /></section><aside>{props.status === "draft" && props.ownerId === props.currentUserId ? <SubmissionPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} revision={revision} ownerEpoch={props.ownerEpoch} lease={lease} canSubmit={canSubmit} pendingChanges={hasUnsaved || sectionUnsaved} /> : <section className="demo-panel"><h2>Review</h2><p className="smalltext muted">Only the assigned owner can submit this draft.</p></section>}</aside></div>}
     {tab === "delivery" && <div className="demo-split"><section className="demo-panel"><h2>Client-ready proposal</h2><div className="demo-empty"><DemoIcon name="lock" /><p style={{ marginTop: 10 }}>Client delivery is available only after independent approval.</p><span className="demo-badge gray">Approval required</span></div></section><aside className="demo-panel"><h2>Delivery options</h2><div className="demo-alert"><DemoIcon name="lock" /><div>The current version has not been approved. Export and sending are locked.</div></div><div className="demo-actions stack"><button type="button" className="primary-button" disabled>Download PDF</button><button type="button" className="quiet-button" disabled>Send client email</button></div>{props.status === "draft" && props.ownerId === props.currentUserId && <DeliveryPreferencesPanel orgId={props.orgId} proposalId={props.proposalId} versionId={props.versionId} contactEmail={props.contactEmail} lease={lease} leaseActive={leaseAccess === "active" && networkOnline} canSave={!hasUnsaved && !sectionUnsaved && saveState === "clean"} revision={revision} onRevision={(next) => { setRevision(next); persistedDraftRef.current = { ...persistedDraftRef.current, revision: next }; if (leaseRef.current) leaseRef.current.revision = next; setLease((current) => current ? { ...current, revision: next } : current); }} />}</aside></div>}
     {tab === "history" && <ProposalHistoryView history={history} status={props.status} versionNo={props.versionNo} workspace={props.workspace} proposalId={props.proposalId} />}
+    <AppDialog title={`Archive “${props.title}”?`} open={archiveOpen} onClose={() => { if (!archiving) setArchiveOpen(false); }} danger>
+      <p>{hasUnsaved || sectionUnsaved ? "Unsaved in-memory changes will be discarded. The saved draft and history will be retained. Editing on this draft will stop." : "The saved draft and history will be retained. Editing on this draft will stop."}</p>
+      <div className="dialog-actions">
+        <button type="button" className="quiet-button" disabled={archiving} onClick={() => setArchiveOpen(false)}>Cancel</button>
+        <button type="button" className="danger-button" disabled={archiving} onClick={() => void archive()}>{archiving ? "Archiving…" : "Archive proposal"}</button>
+      </div>
+    </AppDialog>
     <AppDialog title="Reassign owner" open={reassignOpen} onClose={() => setReassignOpen(false)}>
       <form className="dialog-form" onSubmit={(event) => { void reassign(event); setReassignOpen(false); }}>
         <label>Active teammate<select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>{props.members.map((member) => <option value={member.user_id} key={member.user_id}>{member.full_name || member.email} · {member.role}</option>)}</select></label>

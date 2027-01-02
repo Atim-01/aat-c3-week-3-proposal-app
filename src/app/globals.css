@@ -383,13 +383,6 @@ body,.app-content,.proposal-workspace,.directory-page{font-size:16px;line-height
 .delivery-method-label select{width:100%}
 .app-content .page-title-row > div > p:not(.eyebrow),.app-content .workspace-hero p,.form-hint,.table-sub,.empty-state{font-size:14px;line-height:1.5}
 label input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):not([type=range]):not([type=hidden]),label select,label textarea,input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]):not([type=range]):not([type=hidden]),select,textarea{font-weight:400}
-.actions-menu{position:relative;display:inline-flex}
-.actions-dropdown{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:188px;padding:6px;border:1px solid #e4ddf0;border-radius:10px;background:#fff;box-shadow:0 14px 40px #21182a25}
-.actions-dropdown button{display:block;width:100%;padding:9px 10px;border:0;border-radius:7px;background:transparent;color:#32283f;text-align:left;font:inherit;font-size:14px;font-weight:650;cursor:pointer}
-.actions-dropdown button:hover,.actions-dropdown button:focus-visible{background:#ede9fe;color:#6d28d9}
-.actions-dropdown button.is-danger{color:#b42332}
-.actions-dropdown button.is-danger:hover,.actions-dropdown button.is-danger:focus-visible{background:#fef2f2;color:#b42332}
-@media(max-width:640px){.actions-menu{width:100%}.actions-menu .quiet-button{width:100%}.actions-dropdown{left:0;right:0}}
 @media(max-width:1100px){.editor-columns{grid-template-columns:1fr}}
 .generation-ready{display:grid;place-items:center;min-height:280px;padding:56px 16px}
 .generate-proposal-button{gap:8px;min-width:220px;padding:12px 22px}
@@ -472,6 +465,7 @@ label input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=co
 .proposal-workspace .isreadonly{display:inline-flex;align-items:center;gap:6px}
 .proposal-workspace .pdfnotice .demo-glyph{width:29px;height:29px;color:var(--demo-brand)}
 .proposal-workspace .proposalhead{background:#fff;border:1px solid var(--demo-line);border-radius:13px;padding:19px 21px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:17px}
+.proposal-workspace .proposalhead .icon-action{flex:0 0 36px}
 .proposal-workspace .proposalhead h1{font-size:25px;letter-spacing:-.65px;line-height:1.25;margin:5px 0;max-width:none;color:var(--demo-ink)}
 .proposal-workspace .propmeta{font-size:12px;color:var(--demo-muted)}
 .proposal-workspace .demo-flex,.proposal-workspace .hero-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}

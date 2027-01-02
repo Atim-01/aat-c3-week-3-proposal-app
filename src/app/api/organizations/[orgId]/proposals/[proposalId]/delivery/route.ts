@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { verifyPrivateApprovedArtifact } from "@/lib/delivery/artifact";
+import { proposalEmailDispatchMode } from "@/lib/delivery/config";
 import { createPrivilegedClient } from "@/lib/supabase/server";
 import { privateJson, readJson } from "@/lib/supabase/response";
 import { sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
@@ -39,7 +40,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ orgI
   const data = await preview(workspace, orgId, proposalId, input.data.versionId, input.data.artifactId);
   if (!data) return privateJson({ error: "Delivery status is unavailable." }, 404);
   const { data: history, error: historyError } = await workspace.supabase.rpc("list_proposal_delivery_history", { p_org_id: orgId, p_proposal_id: proposalId, p_limit: 50 });
-  return privateJson({ ...data, history: historyError ? [] : history });
+  return privateJson({ ...data, emailMode: proposalEmailDispatchMode() ?? "disabled", history: historyError ? [] : history });
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ orgId: string; proposalId: string }> }) {
@@ -49,7 +50,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   if ("error" in workspace) return workspace.error;
   const input = emailRequest.safeParse(await readJson(request).catch(() => null));
   if (!input.success) return privateJson({ error: "Email intent is invalid." }, 400);
-  if (process.env.PHASE5_EMAIL_PROVIDER !== "mock") return privateJson({ error: "Email delivery is disabled. No email was sent." }, 503);
+  const providerMode = proposalEmailDispatchMode();
+  if (!providerMode) return privateJson({ error: "Email delivery is disabled. No email was sent." }, 503);
   const current = await preview(workspace, orgId, proposalId, input.data.versionId, input.data.artifactId);
   const artifact = artifactInfo(current?.artifact);
   if (!current || current.current !== true || !["approved", "released"].includes(String(current.proposalStatus)) || current.emailAvailable !== true || !artifact || artifact.id !== input.data.artifactId) {
@@ -60,7 +62,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   const { data, error } = await admin.rpc("create_proposal_email_delivery_intent", {
     p_org_id: orgId, p_proposal_id: proposalId, p_version_id: input.data.versionId, p_artifact_id: artifact.id,
     p_actor_id: workspace.user.id, p_pdf_sha256_hex: artifact.pdfSha256, p_byte_size: artifact.byteSize,
-    p_request_key: input.data.requestKey, p_provider_mode: "mock",
+    p_request_key: input.data.requestKey, p_provider_mode: providerMode,
   });
   if (error) return privateJson({ error: "The exact approved email intent could not be created." }, 409);
   return privateJson(data, 202);

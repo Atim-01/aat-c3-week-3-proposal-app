@@ -7,6 +7,7 @@ type Delivery = {
   status: string;
   retryable: boolean;
   synthetic?: boolean;
+  providerMode?: string | null;
   errorCode?: string | null;
   reason?: string | null;
   createdAt?: string;
@@ -17,6 +18,7 @@ type Preview = {
   proposalStatus: string;
   current: boolean;
   emailAvailable: boolean;
+  emailMode?: "mock" | "smtp" | "disabled";
   recipientEmail?: string | null;
   subject?: string | null;
   body?: string | null;
@@ -24,6 +26,16 @@ type Preview = {
   latestDelivery?: Delivery | null;
   history?: Delivery[];
 };
+
+function deliveryStatusLabel(item: Pick<Delivery, "status" | "synthetic">) {
+  if (item.status === "accepted") return item.synthetic ? "Synthetic acceptance" : "Sent";
+  if (item.status === "queued") return "Waiting";
+  if (item.status === "sending") return "Sending";
+  if (item.status === "unknown") return "Unconfirmed";
+  if (item.status === "failed") return "Failed";
+  if (item.status === "external_recorded") return "Recorded";
+  return item.status;
+}
 
 export function DeliveryPanel(props: { orgId: string; proposalId: string; versionId: string; canResolve: boolean }) {
   const endpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}/delivery`;
@@ -37,6 +49,7 @@ export function DeliveryPanel(props: { orgId: string; proposalId: string; versio
   const [resolution, setResolution] = useState<"accepted" | "no_effect">("no_effect");
   const [providerMessageId, setProviderMessageId] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [sendConfirmed, setSendConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const refresh = useCallback(async () => {
@@ -76,25 +89,34 @@ export function DeliveryPanel(props: { orgId: string; proposalId: string; versio
       const response = await fetch(path, { method: methodName, headers: { "content-type": "application/json" }, body: JSON.stringify(payload) }).catch(() => null);
       const data = await response?.json().catch(() => ({}));
       if (!response?.ok) { setMessage(data?.error ?? "The action could not be confirmed. Refresh status before trying again."); return; }
-      setMessage(data?.synthetic ? "Synthetic provider acceptance was recorded locally. No external email was sent." : methodName === "POST" && path === endpoint ? "Synthetic delivery intent queued locally. No external email was sent." : "Release record saved.");
-      setConfirmed(false); setReason(""); setNote("");
+      if (methodName === "POST" && path === endpoint) {
+        setMessage(preview?.emailMode === "smtp" ? "Approved proposal email queued. SMTP acceptance will be recorded as Sent, not as confirmed delivery." : "Synthetic delivery intent queued locally. No external email was sent.");
+      } else {
+        setMessage(data?.synthetic ? "Synthetic provider acceptance was recorded locally. No external email was sent." : "Release record saved.");
+      }
+      setConfirmed(false); setSendConfirmed(false); setReason(""); setNote("");
       await refresh();
     } finally { setBusy(false); }
   }
 
   const latest = preview?.latestDelivery;
   const pending = latest?.status === "queued" || latest?.status === "sending";
+  const liveEmail = preview?.emailMode === "smtp";
+  const sendReady = preview?.emailAvailable && preview.current && preview.proposalStatus === "approved" && preview.emailMode !== "disabled";
   return <div aria-labelledby="delivery-heading">
     <h3 id="delivery-heading">Release and delivery</h3>
     <p><strong>Proposal:</strong> {preview?.proposalStatus ?? "Checking…"}{preview && !preview.current ? " · this version is no longer current" : ""}</p>
-    {latest && <p><strong>Latest operation:</strong> {latest.channel} · {latest.status}{latest.synthetic ? " · synthetic provider" : ""}{latest.errorCode ? ` · ${latest.errorCode}` : ""}</p>}
+    {latest && <p><strong>Latest operation:</strong> {latest.channel} · {deliveryStatusLabel(latest)}{latest.synthetic ? " · synthetic provider" : ""}{latest.errorCode ? ` · ${latest.errorCode}` : ""}</p>}
     {latest?.operationId && <p className="form-hint">Reference <code>{latest.operationId}</code></p>}
+    {latest?.status === "accepted" && !latest.synthetic ? <p className="form-hint">The mail server accepted the message. This records Sent, not confirmed recipient delivery.</p> : null}
 
-    {preview?.emailAvailable && preview.current && preview.proposalStatus === "approved" && <div className="delivery-message-preview">
+    {sendReady && <div className="delivery-message-preview">
       <h3>Frozen email snapshot</h3><p><strong>Recipient:</strong> {preview.recipientEmail}</p><p><strong>Subject:</strong> {preview.subject}</p><pre className="frozen-body">{preview.body}</pre>
-      <p className="form-hint">Local synthetic delivery. No email is sent.</p>
-      <button type="button" className="primary-button" disabled={busy || pending || !preview.artifact?.id} onClick={() => void submit(endpoint, { versionId: props.versionId, artifactId: preview.artifact?.id, requestKey: crypto.randomUUID(), confirmed: true })}>{busy ? "Queueing…" : "Run local synthetic delivery"}</button>
+      <p className="form-hint">{liveEmail ? "Sends the approved PDF to the confirmed recipient. SMTP acceptance is recorded as Sent." : "Local synthetic delivery. No email is sent."}</p>
+      {liveEmail ? <label className="check-label"><input type="checkbox" checked={sendConfirmed} onChange={(event) => setSendConfirmed(event.target.checked)} /> I confirm sending this approved PDF to the frozen recipient.</label> : null}
+      <button type="button" className="primary-button" disabled={busy || pending || !preview.artifact?.id || (liveEmail && !sendConfirmed)} onClick={() => void submit(endpoint, { versionId: props.versionId, artifactId: preview.artifact?.id, requestKey: crypto.randomUUID(), confirmed: true })}>{busy ? "Queueing…" : liveEmail ? "Send approved proposal" : "Run local synthetic delivery"}</button>
     </div>}
+    {preview?.emailAvailable && preview.current && preview.proposalStatus === "approved" && preview.emailMode === "disabled" ? <p className="form-hint">Email delivery is turned off. Export the approved PDF or record an external delivery.</p> : null}
 
     {preview?.current && preview.proposalStatus === "approved" && <details className="delivery-record-form">
       <summary>Record an independently completed delivery</summary>
@@ -118,7 +140,7 @@ export function DeliveryPanel(props: { orgId: string; proposalId: string; versio
     </details>}
     {latest?.status === "failed" && latest.retryable && <button type="button" className="quiet-button" disabled={busy} onClick={() => void submit(`${endpoint}/retry`, { operationId: latest.operationId })}>Retry safe pre-provider failure</button>}
 
-    {preview?.history?.length ? <details><summary>Delivery history</summary>{preview.history.map((item) => <div className="file-row" key={item.operationId}><strong>{item.channel} · {item.status}</strong><small>{item.createdAt}</small>{item.reason && <small>{item.reason}</small>}{item.operationId && <small>Reference {item.operationId}</small>}</div>)}</details> : null}
+    {preview?.history?.length ? <details><summary>Delivery history</summary>{preview.history.map((item) => <div className="file-row" key={item.operationId}><strong>{item.channel} · {deliveryStatusLabel(item)}</strong><small>{item.createdAt}</small>{item.reason && <small>{item.reason}</small>}{item.operationId && <small>Reference {item.operationId}</small>}</div>)}</details> : null}
     <p className="form-hint" role="status">{message}</p>
   </div>;
 }

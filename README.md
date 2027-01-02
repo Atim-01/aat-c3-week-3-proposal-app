@@ -51,7 +51,7 @@ See [the Phase 4 setup and validation runbook](docs/phase4-setup-and-validation.
 
 ## Phase 5 local delivery and operations
 
-Phase 5 keeps the existing interface and adds a frozen recipient/message snapshot, explicit external-delivery recording, a durable mock email intent/outbox/worker path, safe unknown-outcome resolution, and a role-scoped operations view. The email worker is synthetic only: it does not contact a mail provider. Export/download does not release a proposal. A proposal becomes `released` only after a synthetic provider acceptance or an authorized, explicitly confirmed external-delivery record. Provider acceptance is not proof of client receipt.
+Phase 5 keeps the existing interface and adds a frozen recipient/message snapshot, explicit external-delivery recording, a durable email intent/outbox/worker path, safe unknown-outcome resolution, and a role-scoped operations view. Local runs keep the synthetic mock provider. Production proposal email can use Gmail SMTP through Nodemailer when `EMAIL_ENABLED=true` and `PHASE5_EMAIL_PROVIDER=smtp`. Export/download does not release a proposal. A proposal becomes `released` only after provider acceptance or an authorized, explicitly confirmed external-delivery record. SMTP acceptance is recorded as Sent and is not proof of client receipt. Supabase authentication emails are unchanged.
 
 The dedicated Phase 5 test stack is `proposal-platform-phase5-replay-20261231` at Supabase API `http://127.0.0.1:57341`, database port `57342`, browser app `http://localhost:3002`, and local Inngest `http://127.0.0.1:8289`. Its guarded script verifies the project ID, active API/database target, Docker label, all 16 prior migration fingerprints and exact 22-migration replay before synthetic writes. It resets only that named disposable project.
 
@@ -60,6 +60,8 @@ npm.cmd run test:phase5:unit
 npm.cmd run test:phase5:integration
 npm.cmd run build:phase5:local
 ```
+
+Required production SMTP variables: `EMAIL_ENABLED`, `PHASE5_EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `EMAIL_FROM`. Keep `EMAIL_ENABLED=false` until those values are configured.
 
 Use `npm.cmd run dev:phase5:local` to start the existing app on port 3002 with process-only local Supabase settings, mock AI, local Inngest and live email disabled. Open `http://localhost:3002`. In a second terminal run `npm.cmd run inngest:dev:phase5`. Both commands fail closed if the isolated Supabase identity/target or app ports are wrong. They do not read or replace `.env.local`. Supabase, Inngest and Mailpit stay on their existing `127.0.0.1` ports.
 

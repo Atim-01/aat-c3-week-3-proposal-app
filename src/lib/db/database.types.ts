@@ -141,7 +141,7 @@ export type Database = {
       get_proposal_delivery_preferences: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string }; Returns: Json };
       get_proposal_delivery_preview: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string; p_artifact_id: string }; Returns: Json };
       list_proposal_delivery_history: { Args: { p_org_id: string; p_proposal_id: string; p_limit?: number }; Returns: Json };
-      create_proposal_email_delivery_intent: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string; p_artifact_id: string; p_actor_id: string; p_pdf_sha256_hex: string; p_byte_size: number; p_request_key: string; p_provider_mode: "mock" }; Returns: Json };
+      create_proposal_email_delivery_intent: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string; p_artifact_id: string; p_actor_id: string; p_pdf_sha256_hex: string; p_byte_size: number; p_request_key: string; p_provider_mode: "mock" | "smtp" }; Returns: Json };
       record_external_proposal_delivery_verified: { Args: { p_org_id: string; p_proposal_id: string; p_version_id: string; p_artifact_id: string; p_actor_id: string; p_pdf_sha256_hex: string; p_byte_size: number; p_request_key: string; p_method: string; p_reported_at: string; p_reason: string; p_note: string | null; p_confirmed: boolean }; Returns: Json };
       claim_proposal_delivery_outbox: { Args: { p_limit?: number }; Returns: { outbox_id: string; operation_id: string; event_kind: string; claim_id: string }[] };
       finish_proposal_delivery_outbox: { Args: { p_outbox_id: string; p_claim_id: string; p_sent: boolean; p_error_code?: string | null }; Returns: boolean };

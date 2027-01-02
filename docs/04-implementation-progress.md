@@ -1,6 +1,6 @@
 # Implementation progress
 
-Owner: Atim Edubio · Working branch: `main` · Provider in local/test: mock · Updated: 2027-01-01 · Phase 0–2 complete; Phase 3 locally implemented, with hosted and real-provider gates pending
+Owner: Atim Edubio · Working branch: `main` · Provider in local/test: mock · Updated: 2027-01-02 · Phase 0–2 complete; Phase 3 locally implemented, with hosted and real-provider gates pending
 
 ## Plan mapped to the specifications
 
@@ -1168,3 +1168,33 @@ Changes remain uncommitted.
 | `npm.cmd run typecheck` | Passed | Not applicable |
 | `npx.cmd eslint` on the changed Operations files | Passed | Not applicable |
 | Browser: Duplicate Intake Lab Operations, collapsed default, expanded desktop and mobile; Overview and Audit still open | Passed | Live Claude adapter configured; no Claude call |
+
+## Draft archive basket control — 2027-01-02
+
+**Implemented:** Replaced the draft workspace More actions menu with the same basket icon used on the proposals list. Archive now opens the same confirmation dialog used on the proposals list. Owner and admin reassignment remains available as a direct Reassign owner button that opens the existing dialog.
+
+**Changed files:** `src/app/[workspace]/proposals/[proposalId]/editor.tsx`, `src/app/globals.css`, `tests/unit/ui-corrections.test.ts`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `npm.cmd run test:ui-corrections` | Passed, 9/9 | Not applicable |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npx.cmd eslint` on the changed editor and test files | Passed with 3 pre-existing editor warnings | Not applicable |
+| Browser: owner draft header on desktop and 390px | Passed. More actions is gone; basket opens archive confirmation; Cancel leaves the draft active; Reassign owner still opens its dialog. | Local app; no Claude call |
+| Accidental archive during first browser check | `Northwind intake source` was archived when the previous browser confirmation was accepted automatically. Archive is a terminal lifecycle state, so the original was left archived. `Northwind intake source (copy)` remains an active draft. | Local Phase 5 stack |
+
+## Gmail SMTP proposal email delivery — 2027-01-02
+
+**Implemented:** Added a Nodemailer Gmail SMTP adapter for approved proposal delivery. The existing Inngest worker still downloads and hash-checks the private approved PDF, then attaches those bytes. Live sending requires `EMAIL_ENABLED=true`, `PHASE5_EMAIL_PROVIDER=smtp`, and complete SMTP settings. Mock mode is unchanged. Successful SMTP acceptance is stored as the existing `accepted` receipt and shown as **Sent**, without claiming recipient delivery. Independent approval, frozen preview, confirmed recipient, duplicate-send uniqueness, unknown-outcome handling, and audit/history logging were preserved. Supabase authentication emails and invitation sending were not changed. No live email was sent in this pass. The additive migration `20270102010000_smtp_proposal_email_delivery.sql` has not been applied to hosted or local databases.
+
+**Changed files:** `package.json`, `package-lock.json`, `next.config.ts`, `.env.example`, `README.md`, `src/lib/delivery/config.ts`, `src/lib/delivery/provider.ts`, `src/lib/inngest/functions.ts`, `src/app/api/organizations/[orgId]/proposals/[proposalId]/delivery/route.ts`, `src/app/[workspace]/proposals/[proposalId]/delivery-panel.tsx`, `src/app/[workspace]/operations/page.tsx`, `src/lib/operations/overview.ts`, `src/lib/db/database.types.ts`, `supabase/migrations/20270102010000_smtp_proposal_email_delivery.sql`, `tests/unit/phase5-delivery.test.ts`, `tests/unit/operations-dashboard.test.ts`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `npm.cmd run test:phase5:unit` | Passed, 9/9 | Mock and injected SMTP transport; no Gmail call |
+| `node --conditions=react-server --import tsx --test tests/unit/operations-dashboard.test.ts` | Passed, 4/4 | Not applicable |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 6 existing warnings | Not applicable |
+| `npm.cmd run build` | Passed | Local `.env.local`; no Claude or SMTP call |
+| Hosted/local migration apply | Not run | Requires owner authorization |
+| Browser: new SMTP delivery controls | Not run | Authenticated session was on the previous port 3002 build; port 3003 required a separate sign-in. No email was sent. |

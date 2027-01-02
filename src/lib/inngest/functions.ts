@@ -157,10 +157,16 @@ export async function runClaimedProposalEmailDelivery(admin: DeliveryAdmin, oper
   const pdfBytes = Buffer.from(await stored.data.arrayBuffer());
   const digest = createHash("sha256").update(pdfBytes).digest("hex");
   if (pdfBytes.byteLength !== byteSize || digest !== pdfSha256 || pdfBytes.subarray(0, 5).toString("ascii") !== "%PDF-") return error("approved_artifact_integrity_failed", false);
+  let provider: ProposalEmailProvider;
+  try {
+    provider = providerOverride ?? createProposalEmailProvider(String(op.providerMode ?? ""));
+  } catch (caught) {
+    const failure = caught instanceof DeliveryProviderFailure ? caught : new DeliveryProviderFailure("definitive", "email_provider_unavailable");
+    return error(failure.code, true);
+  }
   const { data: started, error: startError } = await admin.rpc("mark_proposal_email_provider_started", { p_operation_id: operationId, p_claim_id: claimId });
   if (startError || started !== true) return { state: "provider_start_guard_denied" as const, operationId };
   try {
-    const provider = providerOverride ?? createProposalEmailProvider(String(op.providerMode ?? ""));
     const receipt = await provider.send({
       operationId, recipient: String(op.recipient ?? ""), subject: String(op.subject ?? ""), body: String(op.body ?? ""),
       pdfBytes, pdfSha256,
@@ -170,7 +176,7 @@ export async function runClaimedProposalEmailDelivery(admin: DeliveryAdmin, oper
       p_error_code: null, p_retryable: false,
     });
     if (finishError) return { state: "unknown" as const, operationId, errorCode: "provider_receipt_not_persisted" };
-    return { state: String(finished ?? "unknown"), operationId, provider: "mock", synthetic: true };
+    return { state: String(finished ?? "unknown"), operationId, provider: receipt.providerMode, synthetic: receipt.synthetic };
   } catch (caught) {
     const failure = caught instanceof DeliveryProviderFailure ? caught : new DeliveryProviderFailure("unknown", "provider_outcome_unknown");
     const { data: settled, error: finishError } = await admin.rpc("finish_proposal_email_delivery", {

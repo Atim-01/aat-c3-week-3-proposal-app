@@ -94,7 +94,7 @@ export function statusLabel(status: string): string {
     case "running": return "In progress";
     case "sending": return "Sending";
     case "succeeded": return "Completed";
-    case "accepted": return "Accepted";
+    case "accepted": return "Sent";
     case "ready": return "Ready";
     case "failed": return "Failed";
     case "unknown": return "Unconfirmed";
@@ -242,7 +242,7 @@ export function deliveryEventLabel(kind: string): string {
     case "intent_created": return "Delivery started";
     case "external_recorded": return "Delivery recorded";
     case "provider_started": return "Email sending started";
-    case "provider_accepted": return "Email accepted for sending";
+    case "provider_accepted": return "Email sent";
     case "provider_delivered": return "Email delivered";
     case "provider_bounced": return "Email bounced";
     case "provider_failed": return "Email failed";
@@ -272,7 +272,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "proposal.delivery_preferences_updated": "Delivery preferences updated",
   "proposal.email_delivery_queued": "Email delivery queued",
   "proposal.email_provider_started": "Email sending started",
-  "proposal.email_provider_accepted": "Email accepted for sending",
+  "proposal.email_provider_accepted": "Email sent",
   "proposal.email_delivery_failed": "Email delivery failed",
   "proposal.email_delivery_outcome_unknown": "Email outcome unconfirmed",
   "proposal.email_delivery_stale": "Email delivery out of date",

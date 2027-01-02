@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
+import { liveProposalEmailEnabled, readSmtpSettings } from "@/lib/delivery/config";
 import { entries, record } from "@/lib/operations/overview";
 import { OperationsDashboard } from "./dashboard";
 
@@ -24,6 +25,8 @@ export default async function OperationsPage({ params }: { params: Promise<{ wor
   const { data, error } = await supabase.rpc("get_phase5_operations_overview", { p_org_id: org.id });
   if (error) notFound();
   const overview = record(data);
+  overview.liveEmailConfigured = readSmtpSettings() !== null;
+  overview.liveEmailEnabled = liveProposalEmailEnabled();
   const unresolved = entries(record(overview.delivery).recent);
 
   const [generationResult, pdfResult, fileResult, proposalResult, generationCountResult, pdfCountResult, fileCountResult] = await Promise.all([

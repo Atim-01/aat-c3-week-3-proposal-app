@@ -38,6 +38,6 @@ test("advanced details labels use plain English and correct plurals", () => {
   assert.equal(jobLimitLabel(2), "2 jobs");
   assert.equal(usageStateLabel("in_flight"), "In progress");
   assert.equal(usageStateLabel("synthetic"), "Sample only");
-  assert.equal(deliveryEventLabel("provider_accepted"), "Email accepted for sending");
+  assert.equal(deliveryEventLabel("provider_accepted"), "Email sent");
   assert.equal(auditActionLabel("proposal.submitted"), "Proposal submitted");
 });
