@@ -1499,7 +1499,7 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 
 **Recipient rule (owner-requested change):** a recipient and message frozen at approval always win. Otherwise the client email saved on the same version is used with the standard message. That field is immutable after submission, the sender cannot edit it, and the audit record names its source. Permissions, the one-send-per-version index, hash checks and history are unchanged.
 
-**Migration:** `supabase/migrations/20270102110000_proposal_delivery_recipient_and_names.sql` adds one private function and extends five functions. It changes no rows. Apply before deploying this code.
+**Migration:** `supabase/migrations/20270102110000_proposal_delivery_recipient_and_names.sql` adds one private function and extends five functions. `supabase/migrations/20270102120000_revision_client_email.sql` follows it: starting a revision dropped the client email from the version's client details, so version 2 and later had no recipient. Revisions now keep it, and the same version's intake email is the fallback. Neither migration changes existing rows. Both were applied to hosted production on 2027-01-02 with owner authorization.
 
 | Check | Result | Provider |
 |---|---|---|

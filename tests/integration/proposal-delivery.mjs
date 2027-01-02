@@ -21,7 +21,7 @@ do $test$
 declare
   owner_id uuid:=gen_random_uuid(); reviewer uuid:=gen_random_uuid(); rep uuid:=gen_random_uuid(); outsider uuid:=gen_random_uuid(); u uuid; email text; i integer;
   org uuid; client uuid; prop uuid; ver uuid; h text; snapshot jsonb; frozen bytea; op uuid; claim uuid; art jsonb; pv jsonb; sent jsonb; job jsonb; k uuid; s text; create_sql text; read_sql text;
-  inst uuid:=gen_random_uuid(); tok text:=repeat('a',64); fence bigint; epoch bigint; rev bigint; sha text:=repeat('c',64);
+  inst uuid:=gen_random_uuid(); tok text:=repeat('a',64); fence bigint; epoch bigint; rev bigint; saved public.proposal_versions%rowtype; sha text:=repeat('c',64);
   intake jsonb:='{"company_name":"Synthetic Co","client_name":"Synthetic Contact","client_email":"Contact@Example.test","date_of_call":"2027-01-02","salesperson_name":"Synthetic Salesperson","client_needs_summary":"Need","project_scope":"Scope","goals_and_objectives":"Goals","recommended_services":"Services","proposed_timeline":"TBD","estimated_pricing":"TBD"}';
 begin
   foreach u in array array[owner_id,reviewer,rep,outsider] loop
@@ -107,6 +107,13 @@ begin
     assert (select status from public.proposals where id=prop)='released' and public.list_proposal_delivery_history(org,prop,50)#>>'{0,status}'='accepted', 'the send is in the delivery history';
     assert (select metadata->>'recipient_source' from public.audit_events where proposal_id=prop and action='proposal.email_delivery_queued')=case i when 3 then 'approved_snapshot' else 'client_contact' end, 'the audit record names the recipient source';
     assert (select frozen_snapshot=snapshot and snapshot_hash=frozen from public.proposal_versions where id=ver), 'the approved version is unchanged';
+    if i=1 then
+      select * into saved from public.proposal_versions where id=ver;
+      saved.client_snapshot:=saved.client_snapshot-'contactEmail';
+      assert private.proposal_delivery_message(saved)->>'recipient'='contact@example.test', 'a version whose client details lack the email uses its own intake email';
+      perform public.start_proposal_revision(org,prop,ver,h,gen_random_uuid());
+      assert (select client_snapshot->>'contactEmail' from public.proposal_versions where proposal_id=prop and version_no=2)='contact@example.test', 'a revision keeps the client email';
+    end if;
   end loop;
 end $test$;
 select 'proposal delivery: passed';
