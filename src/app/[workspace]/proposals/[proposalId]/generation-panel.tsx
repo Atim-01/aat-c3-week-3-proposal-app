@@ -9,6 +9,7 @@ import { PromptComposer } from "./prompt-composer";
 import { revealElement } from "./reveal";
 import { attentionItems, openAttentionItems, type AttentionItem } from "@/lib/proposals/attention";
 import type { CommercialExtraction } from "@/lib/proposals/commercial-extract";
+import { nextOutstanding, parseRevisionContext, revisionCounts, revisionStatus, type RevisionContext, type RevisionStatus } from "@/lib/proposals/section-review";
 
 type Lease = { token: string; instanceId: string; fence: number; ownerEpoch: number; revision: number } | null;
 type Candidate = { id: string; kind: string; section_key: string | null; state: string; document: ProposalDocument; gaps: { field: string; kind: string; severity: string; message: string }[]; warnings: string[]; base_revision: number; created_at: string; model_id: string | null; evidence_sources?: EvidenceSource[] | null };
@@ -21,6 +22,12 @@ const navOrder = ["executive_summary", "objectives", "solution", "scope", "deliv
 const canonicalKeys = new Set(["timeline", "investment", "terms"]);
 const narrativeKeys = new Set(["executive_summary", "objectives", "solution", "scope", "deliverables", "assumptions", "next_steps"]);
 const commercialKeys = new Set(["investment", "terms"]);
+const REVISION_STATES: Record<RevisionStatus, { dot: string; mark: string; badge: string; label: string }> = {
+  accepted: { dot: "good", mark: "✓", badge: "green", label: "Accepted" },
+  changes_requested: { dot: "changes", mark: "!", badge: "amber", label: "Changes requested" },
+  addressed: { dot: "addressed", mark: "✓", badge: "", label: "Addressed" },
+  pending: { dot: "pending", mark: "○", badge: "gray", label: "Pending" },
+};
 
 export function GenerationPanel(props: { orgId: string; proposalId: string; versionId: string; initialDocument: ProposalDocument; revision: number; lease: Lease; leaseActive: boolean; disabled: boolean; files?: SourceFile[]; gaps?: { field?: string; kind?: string; message: string }[]; intake?: Record<string, unknown>; commercial?: Record<string, unknown>; onRevision(revision: number): void; onUnsavedChange(value: boolean): void; onDocumentChange?(document: ProposalDocument): void; onOpenIntake?: (step?: number, field?: string) => void; acknowledged?: Record<string, string>; onAcknowledged?: (value: Record<string, string>) => void }) {
   const endpoint = `/api/organizations/${props.orgId}/proposals/${props.proposalId}`;
@@ -30,6 +37,8 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
   const [versions, setVersions] = useState<SectionVersion[]>([]);
   const [messages, setMessages] = useState<SectionMessage[]>([]);
   const [selections, setSelections] = useState<Selection[]>([]);
+  const [revisionContext, setRevisionContext] = useState<RevisionContext | null>(null);
+  const [addressing, setAddressing] = useState(false);
   const [sectionKey, setSectionKey] = useState<string>("executive_summary");
   const [viewing, setViewing] = useState<Record<string, number>>({});
   const [instruction, setInstruction] = useState("");
@@ -52,6 +61,7 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
     setVersions(Array.isArray(data.versions) ? data.versions : []);
     setMessages(Array.isArray(data.messages) ? data.messages : []);
     setSelections(Array.isArray(data.selections) ? data.selections : []);
+    setRevisionContext(parseRevisionContext(data.revision));
   }, [endpoint]);
 
   const load = useCallback(async () => {
@@ -168,8 +178,37 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
   const attention = openAttentionItems(attentionItems({ gaps: pendingFull?.gaps ?? props.gaps, warnings: pendingFull?.warnings, commercial: props.commercial, intake: props.intake, sections: navOrder.map((key) => ({ key, body: currentSections.get(key) ?? pendingFull?.document.sections.find((section) => section.key === key)?.body ?? "" })), extractionConflicts, extractionReady: extractionConflicts.length === 0 }), props.acknowledged ?? {});
   const sectionMessages = messages.filter((item) => item.sectionKey === sectionKey);
 
+  const revisionSection = revisionContext?.sections.find((item) => item.section === sectionKey);
+  const counts = revisionContext ? revisionCounts(revisionContext) : null;
+  const requestStatus = revisionSection?.decision === "changes_requested" ? revisionStatus(revisionSection) : null;
+  const outstanding = revisionContext ? nextOutstanding(revisionContext, sectionKey) : null;
+
+  function openSection(key: string) {
+    // Prefilled feedback belongs to the section it was written for.
+    if (key !== sectionKey && revisionSection?.feedback && instruction === revisionSection.feedback) setInstruction("");
+    setSectionKey(key);
+  }
+
+  function prefillFeedback(feedback: string) {
+    setInstruction((current) => current.trim() && !current.includes(feedback) ? `${current.trim()}\n${feedback}`.slice(0, 2000) : feedback);
+    revealElement(".composer textarea");
+  }
+
+  async function setAddressed(addressed: boolean) {
+    const lease = props.lease;
+    if (!lease || blocked || addressing) return;
+    setAddressing(true);
+    try {
+      const response = await fetch(`${endpoint}/sections/conversation`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ versionId: props.versionId, instanceId: lease.instanceId, token: lease.token, fence: lease.fence, ownerEpoch: lease.ownerEpoch, action: "address", sectionKey, addressed }) }).catch(() => null);
+      const data = await response?.json().catch(() => null);
+      const next = response?.ok ? parseRevisionContext(data?.revision) : null;
+      if (!next) { setStatus(data?.error ?? "The change request could not be updated. Try again."); return; }
+      setRevisionContext(next); setStatus(`${sectionLabels[sectionKey]}: ${addressed ? "marked as addressed" : "change request reopened"}.`);
+    } finally { setAddressing(false); }
+  }
+
   function openAttention({ target }: AttentionItem) {
-    if ("section" in target) { setSectionKey(target.section); revealElement(".section-document"); }
+    if ("section" in target) { openSection(target.section); revealElement(".section-document"); }
     else props.onOpenIntake?.(target.step, target.field);
   }
 
@@ -194,9 +233,12 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
     <div className="editorgrid">
       <section className="demo-panel">
         <h3>Proposal sections</h3>
+        {counts ? <div className="revision-counts">{(Object.keys(REVISION_STATES) as RevisionStatus[]).map((state) => <span key={state} className={`demo-badge ${REVISION_STATES[state].badge}`}>{counts[state]} {REVISION_STATES[state].label.toLowerCase()}</span>)}</div> : null}
         <div className="section-list">{navOrder.map((key) => {
           const chosen = selections.some((item) => item.sectionKey === key);
-          return <button key={key} type="button" className={sectionKey === key ? "active" : ""} onClick={() => setSectionKey(key)}><span>{sectionLabels[key]}</span>{chosen ? <span className="section-check" aria-label="Selected">✓</span> : <span className="dot" />}</button>;
+          const revised = revisionContext?.sections.find((item) => item.section === key);
+          const state = revised ? revisionStatus(revised) : null;
+          return <button key={key} type="button" className={`${sectionKey === key ? "active" : ""}${state === "changes_requested" ? " needs-changes" : ""}`} onClick={() => openSection(key)}><span>{sectionLabels[key]}</span>{state ? <span className={`review-dot ${REVISION_STATES[state].dot}`} role="img" aria-label={REVISION_STATES[state].label} title={REVISION_STATES[state].label}>{REVISION_STATES[state].mark}</span> : chosen ? <span className="section-check" aria-label="Selected">✓</span> : <span className="dot" />}</button>;
         })}</div>
       </section>
       <section className="demo-panel editor-main">
@@ -219,8 +261,25 @@ export function GenerationPanel(props: { orgId: string; proposalId: string; vers
         </>}
       </section>
       <aside className="demo-panel sources editor-context">
-        <h3>Sources</h3>
-        {sourceDocuments.length ? sourceDocuments.map((file) => <div className="source-row" key={file.id}><strong>{file.name}</strong><div className="tiny muted">{pendingFull || hasSections ? "Generation source" : "Included supporting document"}</div></div>) : <div className="demo-empty tiny" style={{ padding: 13 }}>No supporting documents included.</div>}
+        {revisionContext ? <div className="change-request">
+          <div className="demo-between"><h3>Reviewer feedback</h3>{revisionSection ? <span className={`demo-badge ${REVISION_STATES[revisionStatus(revisionSection)].badge}`}>{REVISION_STATES[revisionStatus(revisionSection)].label}</span> : null}</div>
+          {revisionSection && requestStatus ? <>
+            <p className="tiny muted">{revisionContext.reviewerName} · Version {revisionContext.previousVersionNo}</p>
+            <p className="change-request-text">{revisionSection.feedback}</p>
+            <div className="demo-actions stack">
+              {narrativeKeys.has(sectionKey) ? <button type="button" className="quiet-button" disabled={blocked || busy} onClick={() => prefillFeedback(revisionSection.feedback)}>Use feedback in AI chat</button> : null}
+              {requestStatus === "addressed"
+                ? <button type="button" className="quiet-button" disabled={blocked || addressing} onClick={() => void setAddressed(false)}>Reopen request</button>
+                : <button type="button" className="primary-button" disabled={blocked || addressing || !revisionSection.changed} onClick={() => void setAddressed(true)}>Mark as addressed</button>}
+            </div>
+            {requestStatus !== "addressed" && !revisionSection.changed ? <p className="form-hint">{narrativeKeys.has(sectionKey) ? "Select a revised version to mark this as addressed." : "Update these details in the intake to mark this as addressed."}</p> : null}
+          </> : revisionSection?.decision === "accepted" ? <p className="tiny muted">{revisionSection.changed ? `Changed since it was accepted in version ${revisionSection.acceptedIn}, so it needs a new review.` : `Accepted in version ${revisionSection.acceptedIn}. It stays accepted unless you change it.`}</p>
+            : <p className="tiny muted">No change was requested for this section. It still needs review.</p>}
+          {revisionContext.decision !== "approved" && revisionContext.reason ? <details><summary>Overall feedback</summary><p className="change-request-text">{revisionContext.reason}</p></details> : null}
+          {outstanding ? <button type="button" className="demo-link" onClick={() => openSection(outstanding)}>Next change request: {sectionLabels[outstanding]} →</button> : counts && counts.changes_requested === 0 && counts.addressed > 0 ? <p className="tiny muted">All change requests are addressed. You can resubmit from Review.</p> : null}
+        </div> : null}
+        <details className="editor-sources" key={revisionContext ? "revision" : "first"} open={!revisionContext}><summary>Sources ({sourceDocuments.length})</summary>
+        {sourceDocuments.length ? sourceDocuments.map((file) => <div className="source-row" key={file.id}><strong>{file.name}</strong><div className="tiny muted">{pendingFull || hasSections ? "Generation source" : "Included supporting document"}</div></div>) : <div className="demo-empty tiny" style={{ padding: 13 }}>No supporting documents included.</div>}</details>
         {attention.length ? <div className="attention-list"><h3>Needs your attention</h3>{attention.map((item) => <div className="attention-item" key={item.id}><strong>{item.title}</strong><p>{item.detail}</p><div className="attention-actions"><button type="button" className="attention-action" onClick={() => openAttention(item)}>{props.leaseActive ? item.actionLabel : item.actionLabel.replace(/^Edit/, "View")}</button>{item.required ? <span className="tiny muted">Must be resolved before submission</span> : <button type="button" className="attention-action is-keep" aria-label={`${item.keepLabel}: ${item.title}`} disabled={blocked || Boolean(keeping)} onClick={() => void keepAttention(item)}>{item.keepLabel}</button>}</div></div>)}</div> : null}
         <h3 style={{ marginTop: 20 }}>Generation activity</h3>
         {operations.length ? operations.slice(0, 4).map((operation) => <div className="source-row" key={operation.id}><strong>{operation.kind === "generate_full" ? "Full proposal" : `Section: ${sectionLabels[operation.section_key ?? ""] ?? operation.section_key}`}</strong><div className="tiny muted">{operation.provider_mode === "mock" ? "Mock preview" : operation.provider_mode}</div><span className={`demo-badge ${operation.status === "succeeded" || operation.status === "accepted" ? "green" : operation.status === "failed" || operation.status === "unknown" ? "red" : ""}`}>{operation.status}</span></div>) : <div className="demo-empty tiny" style={{ padding: 13 }}>No generation activity yet.</div>}

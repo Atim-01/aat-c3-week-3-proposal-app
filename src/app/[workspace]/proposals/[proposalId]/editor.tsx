@@ -354,11 +354,11 @@ export function DraftEditor(props: { orgId: string; proposalId: string; workspac
     const savedCommercial = data?.commercial ? inputCommercial(data.commercial as Record<string, unknown>) : inputCommercial(snapshotCommercial);
     if (data?.commercial) setCommercial(savedCommercial);
     rememberSaved(snapshotIntake, savedCommercial, data.revision); dirtyRef.current = editSequence.current !== sequence; setHasUnsaved(dirtyRef.current); if (!dirtyRef.current) setRecoveryText(""); setSavedAt(data.savedAt); setSaveState(dirtyRef.current ? "dirty" : "clean"); setMessage(dirtyRef.current ? "A previous revision saved; newer changes remain unsaved." : "All changes saved.");
-    if (!dirtyRef.current && (savedCommercial.kind === "fixed" || savedCommercial.kind === "range") && leaseRef.current) {
+    if (!dirtyRef.current && (savedCommercial.kind === "fixed" || savedCommercial.kind === "range" || props.versionNo > 1) && leaseRef.current) {
       await refreshCanonicalSections();
     }
     return !dirtyRef.current;
-  }, [commercial, endpoint, intake, loseLease, networkOnline, props.versionId, readOnly, refreshCanonicalSections, rememberSaved, setLeaseAccess, setSaveState]);
+  }, [commercial, endpoint, intake, loseLease, networkOnline, props.versionId, props.versionNo, readOnly, refreshCanonicalSections, rememberSaved, setLeaseAccess, setSaveState]);
   // Autosave waits while a question is open, so changes being discarded are not saved first.
   useEffect(() => { if (confirming || !lease || readOnly || !networkOnline || leaseAccess !== "active" || saveState !== "dirty") return; if (saveTimer.current) clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => void save(), 1100); return () => { if (saveTimer.current) clearTimeout(saveTimer.current); }; }, [confirming, lease, leaseAccess, networkOnline, readOnly, intake, commercial, save, saveState]);
   useEffect(() => {

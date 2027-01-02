@@ -580,6 +580,23 @@ label input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=co
 .proposal-workspace .review-layout .demo-panel,.proposal-workspace .review-layout .team-section{padding:17px}
 .proposal-workspace .review-dot{width:21px;height:21px;border-radius:50%;display:inline-grid;place-items:center;flex-shrink:0;font-weight:750;font-size:12px}
 .proposal-workspace .review-dot.good{background:#e4f9ed;color:#0a825b}
+.proposal-workspace .review-dot.changes{background:#fff2d3;color:#956208}
+.proposal-workspace .review-progress{width:100%;height:8px;margin-top:10px;appearance:none;border:0;border-radius:99px;overflow:hidden;background:#e9e3f3}
+.proposal-workspace .review-progress::-webkit-progress-bar{background:#e9e3f3}
+.proposal-workspace .review-progress::-webkit-progress-value{background:var(--demo-brand)}
+.proposal-workspace .review-progress::-moz-progress-bar{background:var(--demo-brand)}
+.proposal-workspace .review-layout .form-hint{margin:12px 0}
+.proposal-workspace .review-dot.addressed{background:#f0e8ff;color:#6630c3}
+.proposal-workspace .section-list button.needs-changes{background:#fffbec;box-shadow:inset 3px 0 0 #d9a21b}
+.proposal-workspace .revision-counts{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 10px}
+.proposal-workspace .change-request{border-bottom:1px solid var(--demo-line);padding-bottom:14px;margin-bottom:14px}
+.proposal-workspace .change-request-text{margin:8px 0;font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.proposal-workspace .change-request details,.proposal-workspace .previous-review details{margin:10px 0;font-size:13px}
+.proposal-workspace .previous-review p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.proposal-workspace .editor-context summary,.proposal-workspace .previous-review summary{cursor:pointer;font-weight:650}
+.proposal-workspace .editor-sources summary{font-size:14px;margin-bottom:8px}
+.proposal-workspace .section-feedback{list-style:none;padding:0;margin:0 0 14px;display:grid;gap:10px;font-size:13px}
+.proposal-workspace .section-feedback p{margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .proposal-workspace .review-dot.pending{background:#f0ecf5;color:#9c93a8}
 .proposal-workspace .review-body{line-height:1.75;background:#faf9fc;border:1px solid var(--demo-line);padding:18px;border-radius:9px;margin:16px 0 18px;min-height:170px;font-size:14px}
 .proposal-workspace .review-current .wizardfoot{border-top:1px solid var(--demo-line);padding-top:13px;display:flex;justify-content:space-between;gap:12px}

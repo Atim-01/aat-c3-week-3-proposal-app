@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { privateJson, readJson } from "@/lib/supabase/response";
 import { hashOpaque, sameOrigin, verifiedWorkspace } from "@/lib/proposals/server";
-import { sectionBodiesFromDraft } from "@/lib/proposals/commercial-apply";
+import { evidenceFromFiles, sectionBodiesFromDraft } from "@/lib/proposals/commercial-apply";
+import { keepReviewedBodies, parseRevisionContext } from "@/lib/proposals/section-review";
 
 const inputSchema = z.object({
   versionId: z.string().uuid(), instanceId: z.string().uuid(), token: z.string().regex(/^[0-9a-f]{64}$/),
@@ -23,7 +24,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
   ]);
   if (filesError) return privateJson({ error: "Supporting documents could not be read. Pricing and terms were not refreshed." }, 503);
   if (!version) return privateJson({ error: "Current draft version unavailable." }, 404);
-  const bodies = sectionBodiesFromDraft({ intake: (version.intake ?? {}) as Record<string, unknown>, commercial: (version.commercial ?? {}) as Record<string, unknown>, files });
+  const draft = { intake: (version.intake ?? {}) as Record<string, unknown>, commercial: (version.commercial ?? {}) as Record<string, unknown> };
+  let bodies = sectionBodiesFromDraft({ ...draft, files });
+  const { data: revisionData, error: revisionError } = await context.supabase.rpc("get_section_revision_context", { p_org_id: orgId, p_proposal_id: proposalId, p_version_id: parsed.data.versionId });
+  if (revisionError) return privateJson({ error: "Reviewed sections could not be checked. Pricing and terms were not refreshed." }, 503);
+  const revision = parseRevisionContext(revisionData);
+  if (revision) {
+    const { data: previous } = await context.supabase.from("proposal_versions").select("intake,commercial,proposal_document").eq("org_id", orgId).eq("proposal_id", proposalId).eq("id", revision.previousVersionId).maybeSingle();
+    if (!previous) return privateJson({ error: "Reviewed sections could not be checked. Pricing and terms were not refreshed." }, 503);
+    bodies = keepReviewedBodies(bodies, draft, { intake: previous.intake ?? {}, commercial: previous.commercial ?? {}, sections: previous.proposal_document?.sections ?? [] }, evidenceFromFiles(files).length > 0);
+  }
   const { data, error } = await context.supabase.rpc("refresh_canonical_proposal_sections", {
     p_org_id: orgId, p_proposal_id: proposalId, p_version_id: parsed.data.versionId,
     p_client_instance_id: parsed.data.instanceId, p_token_hash_hex: hashOpaque(parsed.data.token),

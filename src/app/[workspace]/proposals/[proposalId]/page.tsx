@@ -31,12 +31,18 @@ export default async function ProposalPage({ params, searchParams }: { params: P
   const reviewerName = reviewerProfile?.full_name || reviewerProfile?.email || "";
   const gaps = (Array.isArray(version.document_gaps) ? version.document_gaps : []).flatMap((gap) => gap && typeof gap === "object" && "message" in gap ? [{ field: String((gap as { field?: unknown }).field ?? ""), kind: String((gap as { kind?: unknown }).kind ?? ""), message: String((gap as { message?: unknown }).message ?? "") }] : []);
   let canDecide = false;
+  let sectionReviews: unknown;
+  let revisionContext: unknown;
   if (frozenSnapshot && version.snapshot_hash && proposal.status === "in_review") {
     const { data: detail } = await supabase.rpc("get_proposal_review_detail", { p_org_id: org.id, p_proposal_id: proposal.id, p_version_id: version.id });
     canDecide = Boolean(detail && typeof detail === "object" && !Array.isArray(detail) && (detail as { canDecide?: unknown }).canDecide === true);
+    if (canDecide) {
+      sectionReviews = (detail as { sectionReviews?: unknown }).sectionReviews;
+      revisionContext = (await supabase.rpc("get_section_revision_context", { p_org_id: org.id, p_proposal_id: proposal.id, p_version_id: version.id })).data;
+    }
   }
   if (frozenSnapshot && version.snapshot_hash) {
-    return <FrozenWorkspace orgId={org.id} workspace={org.slug} proposalId={proposal.id} versionId={version.id} versionNo={version.version_no} status={proposal.status} title={proposal.title} clientName={client?.company_name ?? "Client"} ownerName={ownerName} reviewerName={reviewerName} snapshot={frozenSnapshot} snapshotHash={version.snapshot_hash} ownerId={proposal.owner_id} currentUserId={user.id} history={historyResponse.data ?? []} canExport={canExport} canResolveDelivery={canResolveDelivery} canDuplicate={canDuplicateProposal(membership.role)} initialTab={tab} canDecide={canDecide} />;
+    return <FrozenWorkspace orgId={org.id} workspace={org.slug} proposalId={proposal.id} versionId={version.id} versionNo={version.version_no} status={proposal.status} title={proposal.title} clientName={client?.company_name ?? "Client"} ownerName={ownerName} reviewerName={reviewerName} snapshot={frozenSnapshot} snapshotHash={sha256Hex(version.snapshot_hash) ?? ""} ownerId={proposal.owner_id} currentUserId={user.id} history={historyResponse.data ?? []} canExport={canExport} canResolveDelivery={canResolveDelivery} canDuplicate={canDuplicateProposal(membership.role)} initialTab={tab} canDecide={canDecide} sectionReviews={sectionReviews} revisionContext={revisionContext} />;
   }
   return <DraftEditor orgId={org.id} proposalId={proposal.id} workspace={org.slug} currentUserId={user.id} ownerId={proposal.owner_id} ownerEpoch={proposal.owner_epoch} status={proposal.status} versionId={version.id} versionNo={version.version_no} title={proposal.title} clientName={client?.company_name ?? "Client"} clientContactName={client?.contact_name ?? ""} ownerName={ownerName} reviewerName={reviewerName} initialTab={tab} initialRevision={version.revision} initialAcknowledged={version.attention_acknowledgements ?? {}} initialIntake={version.intake} initialCommercial={version.commercial} initialDocument={version.proposal_document as import("@/lib/db/database.types").ProposalDocument} members={(members ?? []).filter((member) => member.status === "active")} canReassign={membership.role === "owner" || membership.role === "admin"} canDuplicate={canDuplicateProposal(membership.role)} contactEmail={String(client?.contact_email ?? "")} files={(files ?? []).map((file) => ({ ...file, sha256: sha256Hex(file.sha256) }))} history={historyResponse.data ?? []} gaps={gaps} />;
 }

@@ -90,6 +90,7 @@ begin
   denied:=false; begin perform public.create_proposal_pdf_export(org,prop,ver,gen_random_uuid()); exception when others then denied:=true; end;
   assert denied, 'export before approval is refused';
   perform pg_temp.login(reviewer_id);
+  for k in select unnest(array['executive_summary','objectives','solution','scope','deliverables','timeline','investment','assumptions','terms','next_steps']) loop perform public.save_section_review(org,prop,ver,h,k,'accepted',''); end loop;
   select d.proposal_status into st from public.decide_proposal_review(org,prop,ver,h,'approved','','Synthetic approval',gen_random_uuid()) d;
   assert st='approved', 'approval succeeds';
   perform pg_temp.login(owner_id);

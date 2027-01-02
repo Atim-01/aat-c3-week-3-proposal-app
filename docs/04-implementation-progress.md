@@ -1448,3 +1448,40 @@ Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql`
 | All `tests/unit/*.test.ts`, including `confirm-dialog.test.ts` | Passed: 108/108 | Mock |
 | Real components in headless Chrome, desktop and 500px widths, stubbed network | Passed: 29/29 at each width | None |
 | Signed-in walkthrough of the hosted site | Not run | Not applicable |
+
+## Section review drafts — 2027-01-02
+
+**Root cause:** The section list was navigation only. Its indicators were fixed at "Not reviewed", and the only "Request changes" action recorded the final decision for the whole proposal and notified the author. The author's review panel also did not display the feedback.
+
+**Implemented:** The assigned reviewer accepts or requests changes per section, with feedback stored against that section. These are private drafts that survive reloads. The list shows each decision and a progress bar shows the total. "Submit feedback", "Approve proposal" and "Reject proposal" remain the only actions that finalise the review and notify the author. Section decisions are then copied into the append-only decision record, the audit event and version history, and the author sees the feedback by section.
+
+**Rules:** Approval is refused, also in the database, while any section has requested changes. Sections that were not reviewed do not block feedback or rejection; the confirmation states how many there are. Approval needs all ten accepted (see the next entry). If there is no overall feedback, the recorded reason and the email name the sections that need changes. A replacement reviewer starts without the earlier reviewer's drafts.
+
+**Migration:** `supabase/migrations/20270102090000_section_review_drafts.sql` adds one table, one column and one function, and extends three existing functions. Apply before deploying this code.
+
+| Check | Result | Provider |
+|---|---|---|
+| All `tests/unit/*.test.ts`, including `section-review.test.ts` | Passed: 112/112 | Mock |
+| `tests/integration/section-review-drafts.mjs` (rolled back): permissions, draft privacy, reassignment, stale hash, replay, append-only record, audit, new version | Passed | None |
+| `attention-acknowledgements`, `optional-supporting-documents`, `client-assignment`, `duplicate-proposal`, `workflow-notifications`, `workspace-operation-budget` integration tests on the local stack | Passed | None |
+| Signed-in reviewer and author walkthrough of the production build in headless Chrome, local stack, email disabled | Passed; 480px layout also checked | None |
+| Typecheck, lint, production build | Passed; lint has 7 existing warnings | Not applicable |
+| Disposable Phase 3–5 replay suites, hosted site, live email | Not run | Not applicable |
+
+## Revision and resubmission after requested changes — 2027-01-02
+
+**Implemented:** In a revision, the existing three-column editor shows Accepted, Changes requested, Addressed and Pending sections with counts. The right column shows the selected section's feedback, reviewer and status, with "Use feedback in AI chat" (fills the input only), "Mark as addressed", "Reopen request" and a link to the next outstanding request. Sources are collapsible. The reviewer sees the earlier feedback and the earlier text beside the revised section.
+
+**Rules, enforced in the database:** A request can be addressed only after the saved section differs from the reviewed version; returning to the old text opens it again. Open requests block resubmission. Acceptance carries forward while a section's text, and for Investment and Terms the commercial record, is unchanged. Requested, changed and previously unreviewed sections need a fresh review. Approval needs all ten sections accepted. Carried acceptance is derived by comparing the two saved versions, and the final decision records it. Feedback given before section reviews existed has no section requests and does not block resubmission.
+
+**Defects found and fixed:** A revision could not be started, nor a decision recorded, from the proposal page because the snapshot hash was passed in the raw database format. Saving any intake detail in a revision could drop reviewed Terms conditions that came from documents attached to the earlier version. A timeline changed in a revision was not refreshed while pricing was unconfirmed, and the editor kept showing the old version.
+
+**Migration:** `supabase/migrations/20270102100000_revision_change_requests.sql` adds one table and three functions, and extends four existing functions. Both migrations were applied to hosted production on 2027-01-02 with owner authorization; local and remote histories match, and the proposal already in review kept its snapshot hash.
+
+| Check | Result | Provider |
+|---|---|---|
+| All `tests/unit/*.test.ts` | Passed: 115/115 | Mock |
+| `revision-change-requests.mjs`, `section-review-drafts.mjs` and six related integration suites on the local stack | Passed | None |
+| Signed-in browser walkthrough of the production build: request changes, revise, address, reopen, resubmit, re-review, approve; one notification per decision or resubmission | Passed. The AI reply was a saved synthetic section version, not a generation | None; email disabled |
+| Typecheck, lint, production build | Passed; lint has 7 existing warnings | Not applicable |
+| Historical Phase 3–5 replay suites (pinned to earlier schemas), live generation, live email | Not run | Not applicable |

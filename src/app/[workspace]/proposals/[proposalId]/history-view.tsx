@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { statusLabel } from "@/lib/intake/fields";
 import { statusBadgeClass } from "./proposal-preview";
+import { SectionFeedback } from "../../review/section-feedback";
 
 type Entry = Record<string, unknown>;
 function record(value: unknown): Entry {
@@ -107,6 +108,7 @@ export function ProposalHistoryView(props: {
         <p><span className={statusBadgeClass(String(openVersion.status ?? ""))}>{statusLabel(String(openVersion.status ?? ""))}</span></p>
         <p className="tiny muted">Submitted {formatWhen(openVersion.submittedAt) || "version"}{openVersion.snapshotHash ? ` · SHA-256 ${String(openVersion.snapshotHash)}` : ""}</p>
         {record(openVersion.decision).reason ? <div className="demo-alert">{String(record(openVersion.decision).reason)}</div> : null}
+        <SectionFeedback reviews={record(openVersion.decision).sectionReviews} />
         <div className="demo-actions">
           <a className="quiet-button" href={`/${props.workspace}/review/${props.proposalId}/${String(openVersion.versionId)}`}>Open frozen version</a>
           <button type="button" className="quiet-button" onClick={() => setOpenVersion(null)}>Close</button>

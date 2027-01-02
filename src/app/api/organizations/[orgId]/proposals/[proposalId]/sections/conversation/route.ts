@@ -13,9 +13,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ org
   if ("error" in context) return context.error;
   const { data: proposal } = await context.supabase.from("proposals").select("current_version_id").eq("org_id", orgId).eq("id", proposalId).maybeSingle();
   if (!proposal?.current_version_id) return privateJson({ error: "Proposal unavailable." }, 404);
-  const { data, error } = await context.supabase.rpc("ensure_proposal_section_versions", { p_org_id: orgId, p_proposal_id: proposalId, p_version_id: proposal.current_version_id });
-  if (error) return privateJson({ error: "Section history could not be loaded." }, 503);
-  return privateJson(data ?? { versions: [], messages: [], selections: [] });
+  const scope = { p_org_id: orgId, p_proposal_id: proposalId, p_version_id: proposal.current_version_id };
+  const [{ data, error }, { data: revision, error: revisionError }] = await Promise.all([
+    context.supabase.rpc("ensure_proposal_section_versions", scope),
+    context.supabase.rpc("get_section_revision_context", scope),
+  ]);
+  if (error || revisionError) return privateJson({ error: "Section history could not be loaded." }, 503);
+  return privateJson({ versions: [], messages: [], selections: [], ...(data as Record<string, unknown> | null), revision });
 }
 
 const messageSchema = leaseSchema.extend({
@@ -39,6 +43,12 @@ const selectSchema = leaseSchema.extend({
   expectedRevision: z.number().int().nonnegative(),
   sectionKey: z.enum(["executive_summary", "objectives", "solution", "scope", "deliverables", "timeline", "investment", "assumptions", "terms", "next_steps"]),
   sectionVersionNo: z.number().int().positive(),
+}).strict();
+
+const addressSchema = leaseSchema.extend({
+  action: z.literal("address"),
+  sectionKey: z.enum(["executive_summary", "objectives", "solution", "scope", "deliverables", "timeline", "investment", "assumptions", "terms", "next_steps"]),
+  addressed: z.boolean(),
 }).strict();
 
 export async function POST(request: Request, { params }: { params: Promise<{ orgId: string; proposalId: string }> }) {
@@ -80,6 +90,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
       p_expected_revision: parsed.data.expectedRevision, p_section_key: parsed.data.sectionKey, p_section_version_no: parsed.data.sectionVersionNo,
     });
     if (error) return privateJson({ error: error.code === "40001" ? "This draft changed. Reload before selecting a section version." : "That section version could not be applied." }, error.code === "42501" ? 403 : 409);
+    return privateJson({ revision: data });
+  }
+  if (action === "address") {
+    const parsed = addressSchema.safeParse(raw);
+    if (!parsed.success) return privateJson({ error: "The change request could not be updated." }, 400);
+    const { data, error } = await context.supabase.rpc("set_change_request_addressed", {
+      p_org_id: orgId, p_proposal_id: proposalId, p_version_id: parsed.data.versionId, p_client_instance_id: parsed.data.instanceId,
+      p_token_hash_hex: hashOpaque(parsed.data.token), p_fence: parsed.data.fence, p_owner_epoch: parsed.data.ownerEpoch,
+      p_section_key: parsed.data.sectionKey, p_addressed: parsed.data.addressed,
+    });
+    if (error) return privateJson({ error: error.code === "55000" ? "Revise this section and select the new version before marking it as addressed." : "The change request could not be updated." }, error.code === "42501" ? 403 : 409);
     return privateJson({ revision: data });
   }
   return privateJson({ error: "Unknown section conversation action." }, 400);
