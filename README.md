@@ -79,6 +79,10 @@ The Duplicate intake control follows the current create UI and is hidden for adm
 
 Owners, admins and sales managers can assign an existing client to an active Sales Rep in the same workspace from the Create Client and Edit Client forms. Sales Reps can see clients they created or are assigned to, and they can start proposals for those clients. Existing client records stay unassigned until someone with assignment permission chooses a Sales Rep. Apply the additive local migration `20270102020000_client_sales_rep_assignment.sql` before using this flow. Hosted databases are not migrated without owner approval.
 
+## Workspace generation reservation
+
+Saving a workspace monthly AI cap now copies the already configured project per-operation reservation onto that workspace when the workspace reservation is still unset. New workspaces inherit the same project value. Monthly caps, project caps and the generation budget check are unchanged. Apply the additive migration `20270102040000_inherit_workspace_operation_budget.sql` before using this flow. The hosted production database received this migration after owner approval.
+
 ## Validation commands
 
 ```powershell

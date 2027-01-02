@@ -1301,3 +1301,41 @@ Changes remain uncommitted.
 | `npm.cmd run lint` | Passed with 7 existing warnings | Not applicable |
 | `npm.cmd run build` | Passed | Local `.env.local`; no Claude or live SMTP call |
 | Live workflow email, hosted migration or deploy | Not run | Owner asked not to send live email or deploy |
+
+## Production AI generation budget reservation — 2027-01-02
+
+**Cause:** Winning Team had AI generation enabled, a USD 5.00 monthly cap, USD 5.00 remaining, and USD 0.00 reserved or spent. Hosted `project_ai_budget` was enabled in `anthropic` mode with a USD 5.00 project cap, USD 0.110000 per-operation maximum, and unused reserved/committed amounts. The workspace row still had `max_operation_micros = 0` because new organizations default that field to 0 and `update_workspace_settings` only writes the monthly cap. `create_generation_operation` then reserved `least(110000, 0) = 0` and raised `P0001` (`AI budget unavailable or exhausted`) before inserting an operation. The Sales Rep is an active member; the failure is the unset workspace reservation, not role denial. The other two hosted workspaces already had `max_operation_micros = 110000`.
+
+**Implemented:** Additive migration `20270102040000_inherit_workspace_operation_budget.sql` copies the existing project per-operation maximum onto workspaces that already have a monthly cap and an unset reservation, seeds new workspaces from the project value, and makes settings saves inherit that same project value when the workspace reservation is still 0. Caps were not raised. Generation still fails closed when the reservation is 0, the monthly cap is too small, or remaining budget is insufficient. Sales Reps still cannot change workspace settings.
+
+**Changed files:** `supabase/migrations/20270102040000_inherit_workspace_operation_budget.sql`, `tests/integration/workspace-operation-budget.mjs`, `README.md`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| Hosted read-only Winning Team budget | Confirmed: monthly cap 5,000,000 micros, max operation 0, reserved 0, committed 0, generation enabled | Not applicable |
+| Hosted read-only project budget | Confirmed: anthropic, cap 5,000,000, max operation 110,000, reserved 0, committed 0 | Not applicable |
+| Hosted Winning Team generation operations | 0 recorded | Not applicable |
+| Hosted `create_generation_operation` budget check | Confirmed `least(project max, workspace max)` and `P0001` when cost is 0 | Not applicable |
+| Local `supabase migration up` on `127.0.0.1:55432` | Passed; applied `20270102040000_inherit_workspace_operation_budget.sql` | Not applicable |
+| `node tests/integration/workspace-operation-budget.mjs` | Passed: settings inherit 110,000; Sales Rep settings denied; unset reservation still `P0001` with no operation; inherited reservation queues and reserves 110,000; remaining-cap enforcement still `P0001` | Anthropic reservation path only; operation failed before provider; no Claude call |
+| Local project budget after test | Restored to mock, cap 0, reserved 0 | Mock |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 7 existing warnings | Not applicable |
+| Hosted migration, deploy, or live Generate | Not run | Owner asked not to deploy or trigger paid AI generation |
+
+## Hosted workspace reservation migration — 2027-01-02
+
+Atim authorized applying `20270102040000_inherit_workspace_operation_budget.sql` to hosted production `proposal-platform` (`aqzcckdcstatiqhqqdmp`). Caps were not changed. No AI generation was triggered.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| Hosted dry-run | Passed: only `20270102040000_inherit_workspace_operation_budget.sql` pending | Not applicable |
+| Hosted `supabase db push --remote=aqzcckdcstatiqhqqdmp --yes` | Passed: that one migration applied | Not applicable |
+| Winning Team budget after apply | Passed: `max_operation_micros=110000`, monthly cap `5000000`, reserved `0`, committed `0`, generation enabled | Not applicable |
+| Other hosted workspace budgets | Unchanged: both remain monthly cap `5000000` and max operation `110000` | Not applicable |
+| Project budget after apply | Unchanged: anthropic, cap `5000000`, max operation `110000`, reserved `0`, committed `0` | Not applicable |
+| Generation safeguard | `create_generation_operation` still uses `least(project max, workspace max)` and raises `P0001` when reservation, caps, or remaining budget fail | Not applicable |
+| Permissions | Budget tables remain RLS-enabled with no anon/authenticated direct grants; `update_workspace_settings` still requires `can_manage_org`; project budget configuration remains service-role only | Not applicable |
+| Winning Team generation operations | Still `0` | Not applicable |
+| Local and remote migration history | Match through `20270102040000`; follow-up dry-run reported remote database up to date | Not applicable |
+| Live Generate | Not run | Owner asked not to trigger paid AI generation |
