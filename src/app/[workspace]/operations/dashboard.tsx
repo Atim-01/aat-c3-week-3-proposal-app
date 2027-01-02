@@ -210,7 +210,7 @@ export function OperationsDashboard(props: {
   return <section className="operations-page">
     <div className="page-title-row dashboard-title">
       <div>
-        <p className="eyebrow">Workspace operations</p>
+        {/* <p className="eyebrow">Workspace operations</p> */}
         <h1>Operations</h1>
         <p>AI availability, budget, document processing, PDF export, and delivery for {props.workspaceName}.</p>
       </div>
@@ -287,8 +287,13 @@ export function OperationsDashboard(props: {
     </div>
 
     <details className="glass-card operations-advanced">
-      <summary>Advanced details</summary>
-      <p className="operations-advanced-intro">Technical limits, usage records, and history counts for this workspace.</p>
+      <summary>
+        <span className="operations-advanced-copy">
+          <span className="operations-advanced-title">Advanced details</span>
+          <span className="operations-advanced-intro">Technical limits, usage records, and history counts for this workspace.</span>
+        </span>
+        <span className="operations-advanced-chevron" aria-hidden="true" />
+      </summary>
       <div className="operations-advanced-grid">
         <section className="operations-advanced-panel is-service" aria-labelledby="advanced-service-heading">
           <h3 id="advanced-service-heading">Generation limits</h3>

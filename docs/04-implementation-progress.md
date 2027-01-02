@@ -1198,3 +1198,16 @@ Changes remain uncommitted.
 | `npm.cmd run build` | Passed | Local `.env.local`; no Claude or SMTP call |
 | Hosted/local migration apply | Not run | Requires owner authorization |
 | Browser: new SMTP delivery controls | Not run | Authenticated session was on the previous port 3002 build; port 3003 required a separate sign-in. No email was sent. |
+
+## Operations Advanced details header placement — 2027-01-02
+
+**Implemented:** Repositioned the Operations Advanced details disclosure so the header sits fully inside the card. The native marker that hung off the left border was replaced with an in-card chevron. The title and helper text now share the same left edge as the inner panels, the collapsed header shows the helper text, and the open state uses a divider before the technical panels. Backend queries, permissions, budget logic, and the rest of the Operations page were left unchanged.
+
+**Changed files:** `src/app/[workspace]/operations/dashboard.tsx`, `src/app/globals.css`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `node --conditions=react-server --import tsx --test tests/unit/operations-dashboard.test.ts` | Passed, 4/4 | Not applicable |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npx.cmd eslint` on the changed Operations dashboard file | Passed | Not applicable |
+| Browser: Duplicate Intake Lab Operations, collapsed and expanded desktop and 390px; Overview and Audit still open | Passed | Live Claude adapter configured; no Claude call |
