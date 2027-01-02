@@ -95,7 +95,7 @@ test("smtp dispatch stays off unless email is enabled and SMTP settings are comp
 test("smtp provider attaches the approved PDF and records a non-synthetic acceptance", async () => {
   const previousFrom = process.env.EMAIL_FROM;
   process.env.EMAIL_FROM = "Proposal Platform <sender@example.test>";
-  const sent: { attachments?: { filename: string; contentType: string }[]; to?: string }[] = [];
+  const sent: { attachments?: { filename: string; contentType: string }[]; to?: string; text?: string; html?: string; subject?: string }[] = [];
   try {
     const provider = new SmtpProposalEmailProvider({
       async sendMail(message) {
@@ -109,6 +109,12 @@ test("smtp provider attaches the approved PDF and records a non-synthetic accept
     assert.equal(receipt.accepted, true);
     assert.match(receipt.providerMessageId, /^provider-[a-f0-9]{32}$/);
     assert.equal(sent[0]?.to, request.recipient);
+    assert.equal(sent[0]?.subject, request.subject);
+    assert.equal(sent[0]?.text, request.body);
+    assert.match(sent[0]?.html ?? "", /font-family:Arial, sans-serif/);
+    assert.match(sent[0]?.html ?? "", /Synthetic proposal review/);
+    assert.match(sent[0]?.html ?? "", /Synthetic test only\./);
+    assert.match(sent[0]?.html ?? "", /max-width:560px/);
     assert.equal(sent[0]?.attachments?.[0]?.filename, "approved-proposal.pdf");
     assert.equal(sent[0]?.attachments?.[0]?.contentType, "application/pdf");
   } finally {

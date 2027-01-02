@@ -140,7 +140,16 @@ test("smtp invitation email reuses Gmail SMTP settings and does not call Resend"
     assert.equal(sent[0]?.from, "Proposal Platform <sender@example.test>");
     assert.match(sent[0]?.subject ?? "", /You're invited to Sample/);
     assert.match(sent[0]?.html ?? "", /accept-invitation\?token=synthetic/);
+    assert.match(sent[0]?.html ?? "", /font-family:Arial, sans-serif/);
+    assert.match(sent[0]?.html ?? "", /font-size:18px;font-weight:700/);
+    assert.match(sent[0]?.html ?? "", /You(?:'|&#39;)re invited to join Sample/);
+    assert.match(sent[0]?.html ?? "", /This invitation expires on 8 Jan 2027/);
+    assert.match(sent[0]?.html ?? "", /font-size:15px;line-height:1.7;color:#45405a;">This invitation expires on 8 Jan 2027/);
+    assert.match(sent[0]?.html ?? "", /background:#7c3aed/);
+    assert.match(sent[0]?.html ?? "", /border-radius:8px/);
+    assert.match(sent[0]?.html ?? "", /Best regards,<br>The Proposal Platform Team/);
     assert.match(sent[0]?.text ?? "", /Sales Rep/);
+    assert.match(sent[0]?.text ?? "", /This invitation expires on 8 Jan 2027/);
   } finally {
     for (const [key, value] of Object.entries({
       EMAIL_ENABLED: previous.enabled, PHASE5_EMAIL_PROVIDER: previous.provider, EMAIL_FROM: previous.from,

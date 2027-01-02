@@ -1230,3 +1230,20 @@ Changes remain uncommitted.
 | `npm.cmd run lint` | Passed with 7 existing warnings | Not applicable |
 | `npm.cmd run build` | Passed | Local `.env.local`; no Claude or live SMTP call |
 | Live production invitation email | Not run | Requires deploy and owner-triggered send |
+
+## Shared application email layout — 2027-01-02
+
+**Implemented:** Team invitation emails and SMTP proposal delivery emails now share one branded HTML layout with inline CSS, Arial typography, the specified header/body/CTA/footer styles, and a fluid 560px container. Invitation wording, expiry dates, secure links, and the plain-text invitation alternative are unchanged. Proposal SMTP messages keep the frozen plain-text body and PDF attachment, and add an HTML rendering of that same body. Authentication templates, SMTP configuration, and delivery/acceptance logic were not changed. No live email was sent.
+
+**Changed files:** `src/lib/email/layout.ts`, `src/lib/invitations/email.ts`, `src/lib/delivery/provider.ts`, `tests/unit/email-layout.test.ts`, `tests/unit/ui-corrections.test.ts`, `tests/unit/phase5-delivery.test.ts`, `README.md`, and this log.
+
+| Check | Result | Provider |
+| --- | --- | --- |
+| `npm.cmd run test:ui-corrections` | Passed, 12/12 | Injected SMTP transport; no Gmail call |
+| `npm.cmd run test:phase5:unit` | Passed, 9/9 | Mock and injected SMTP transport; PDF attachment preserved |
+| `node --conditions=react-server --import tsx --test tests/unit/email-layout.test.ts` | Passed, 2/2 | Not applicable |
+| `npm.cmd run typecheck` | Passed | Not applicable |
+| `npm.cmd run lint` | Passed with 7 existing warnings | Not applicable |
+| `npm.cmd run build` | Passed | Local `.env.local`; no Claude or live SMTP call |
+| Browser: invitation and proposal HTML previews on desktop and 390px | Passed. Shared header, heading, body, CTA, footer, and container styles matched the specified typography. | Local HTML preview; no email sent |
+| Live invitation or proposal email | Not run | Requires owner-triggered send |

@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import nodemailer from "nodemailer";
+import { renderProposalDeliveryEmail } from "@/lib/email/layout";
 import { liveProposalEmailEnabled, readSmtpSettings } from "./config";
 
 export type DeliveryRequest = {
@@ -39,6 +40,7 @@ export type SmtpTransport = {
     to: string;
     subject: string;
     text: string;
+    html: string;
     attachments: { filename: string; content: Buffer; contentType: string }[];
   }): Promise<{ messageId?: string; accepted?: unknown[]; rejected?: unknown[] }>;
 };
@@ -104,6 +106,7 @@ export class SmtpProposalEmailProvider implements ProposalEmailProvider {
     if (!this.transport && !settings) throw new DeliveryProviderFailure("definitive", "smtp_not_configured");
     const from = settings?.from || process.env.EMAIL_FROM?.trim();
     if (!from) throw new DeliveryProviderFailure("definitive", "smtp_not_configured");
+    const content = renderProposalDeliveryEmail({ subject: request.subject, body: request.body });
     const transport = this.transport ?? nodemailer.createTransport({
       host: settings!.host,
       port: settings!.port,
@@ -119,7 +122,8 @@ export class SmtpProposalEmailProvider implements ProposalEmailProvider {
         from,
         to: request.recipient,
         subject: request.subject,
-        text: request.body,
+        text: content.text,
+        html: content.html,
         attachments: [{ filename: "approved-proposal.pdf", content: Buffer.from(request.pdfBytes), contentType: "application/pdf" }],
       });
       if (Array.isArray(info.rejected) && info.rejected.length > 0) throw new DeliveryProviderFailure("definitive", "smtp_recipient_rejected");
